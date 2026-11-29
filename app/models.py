@@ -8,6 +8,8 @@ sont importées DANS les fonctions, pour ne charger que celle qui sert.
 from app import config
 
 FOURNISSEURS = ("ollama", "bedrock", "openai")
+# Préfixes de région des profils d'inférence Bedrock (« eu.mistral… »).
+PREFIXES_REGION_BEDROCK = ("us", "us-gov", "eu", "apac", "jp", "global", "ca", "au")
 
 
 def _fournisseur() -> str:
@@ -37,17 +39,47 @@ def get_llm():
             thinking=False,
         )
     if fournisseur == "bedrock":
-        from llama_index.llms.bedrock_converse import BedrockConverse
-
-        return BedrockConverse(
-            model=config.BEDROCK_MODEL_ID,
-            region_name=config.AWS_REGION,
-            temperature=0,
-            timeout=config.REQUEST_TIMEOUT,
-        )
+        return _bedrock_llm()
     from llama_index.llms.openai import OpenAI
 
     return OpenAI(model=config.OPENAI_MODEL, temperature=0, timeout=config.REQUEST_TIMEOUT)
+
+
+def _bedrock_llm():
+    """BedrockConverse qui accepte aussi les modèles absents des listes de LlamaIndex.
+
+    LlamaIndex refuse un profil d'inférence (« eu.mistral.pixtral… ») dont le modèle
+    n'est pas dans sa liste, et ne connaît pas sa taille de contexte. On lui donne donc
+    le nom du modèle sans le préfixe de région, on envoie l'identifiant complet à
+    Bedrock, et on prend la taille de contexte dans BEDROCK_CONTEXT_WINDOW.
+    """
+    from llama_index.core.llms import LLMMetadata
+    from llama_index.llms.bedrock_converse import BedrockConverse
+
+    class _BedrockConverse(BedrockConverse):
+        @property
+        def metadata(self) -> LLMMetadata:
+            try:
+                return super().metadata
+            except ValueError:  # modèle inconnu de LlamaIndex
+                return LLMMetadata(
+                    context_window=config.BEDROCK_CONTEXT_WINDOW,
+                    num_output=self.max_tokens,
+                    is_chat_model=True,
+                    model_name=self.model,
+                )
+
+    identifiant = config.BEDROCK_MODEL_ID
+    prefixe, _, modele = identifiant.partition(".")
+    if prefixe not in PREFIXES_REGION_BEDROCK or not modele:
+        modele = identifiant
+    return _BedrockConverse(
+        model=modele,
+        application_inference_profile_arn=identifiant if modele != identifiant else None,
+        region_name=config.AWS_REGION,
+        temperature=0,
+        timeout=int(config.REQUEST_TIMEOUT),
+    )
 
 
 def get_chat_model():
@@ -71,6 +103,7 @@ def get_chat_model():
             model=config.BEDROCK_MODEL_ID,
             region_name=config.AWS_REGION,
             temperature=0,
+            timeout=int(config.REQUEST_TIMEOUT),
         )
     from langchain_openai import ChatOpenAI
 
@@ -84,4 +117,8 @@ def get_embed_model():
     """
     from llama_index.embeddings.ollama import OllamaEmbedding
 
-    return OllamaEmbedding(model_name=config.EMBED_MODEL, base_url=config.OLLAMA_HOST)
+    return OllamaEmbedding(
+        model_name=config.EMBED_MODEL,
+        base_url=config.OLLAMA_HOST,
+        client_kwargs={"timeout": config.REQUEST_TIMEOUT},
+    )
