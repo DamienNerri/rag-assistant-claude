@@ -1,0 +1,183 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from llama_index.core import Document, StorageContext, VectorStoreIndex
+
+from app import config, models, vector_stores
+from app.vector_stores import QdrantBackend
+
+# Bibliothèques de fournisseurs qui ne doivent pas être chargées par `import app.models`.
+FOURNISSEURS = (
+    "llama_index.llms.ollama",
+    "llama_index.llms.bedrock_converse",
+    "llama_index.llms.openai",
+    "llama_index.embeddings.ollama",
+    "langchain_ollama",
+    "langchain_aws",
+    "langchain_openai",
+    "ollama",
+    "openai",
+    "boto3",
+)
+RACINE = Path(__file__).resolve().parents[1]
+
+
+def _fournisseurs_charges(imports: str) -> list[str]:
+    """Bibliothèques de fournisseurs chargées par `imports`, dans un processus neuf."""
+    # Sous-processus : les autres tests ont pu charger ces bibliothèques ici.
+    code = (
+        f"import json, sys; {imports}; "
+        f"prefixes = {FOURNISSEURS!r}; "
+        "print(json.dumps(sorted(m for m in sys.modules "
+        "if any(m == p or m.startswith(p + '.') for p in prefixes))))"
+    )
+    sortie = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=RACINE
+    )
+    return json.loads(sortie.stdout)
+
+
+@pytest.fixture
+def faux_aws(monkeypatch):
+    """Faux identifiants AWS : construire un client Bedrock sans appel réseau."""
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "faux")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "faux")
+    monkeypatch.setattr(config, "LLM_PROVIDER", "bedrock")
+
+
+@pytest.mark.parametrize("fabrique", [models.get_llm, models.get_chat_model])
+def test_fournisseur_inconnu(monkeypatch, fabrique):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "mistral-cloud")
+    with pytest.raises(ValueError, match="LLM_PROVIDER inconnu : 'mistral-cloud'"):
+        fabrique()
+
+
+def test_base_vectorielle_inconnue(monkeypatch):
+    monkeypatch.setattr(config, "VECTOR_STORE", "chroma")
+    with pytest.raises(ValueError, match="VECTOR_STORE inconnu"):
+        vector_stores.get_backend()
+
+
+def test_pgvector_pas_encore_disponible(monkeypatch):
+    monkeypatch.setattr(config, "VECTOR_STORE", "pgvector")
+    with pytest.raises(ValueError, match="pas encore disponible"):
+        vector_stores.get_backend()
+
+
+def test_importer_app_models_ne_charge_aucun_fournisseur():
+    assert _fournisseurs_charges("import app.models, app.vector_stores") == []
+
+
+def test_detection_des_fournisseurs_fonctionne():
+    # Témoin : sans lui, une faute dans FOURNISSEURS ferait passer le test ci-dessus.
+    assert "llama_index.llms.ollama" in _fournisseurs_charges("import llama_index.llms.ollama")
+
+
+def test_get_llm_ollama_parametres(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    llm = models.get_llm()
+    assert type(llm).__name__ == "Ollama"
+    assert llm.model == config.OLLAMA_MODEL
+    assert llm.base_url == config.OLLAMA_HOST
+    assert llm.context_window == config.OLLAMA_NUM_CTX
+    assert llm.request_timeout == config.REQUEST_TIMEOUT
+    assert llm.temperature == 0
+    assert llm.thinking is False
+
+
+def test_get_chat_model_ollama_parametres(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "OLLAMA")  # la casse ne compte pas
+    chat = models.get_chat_model()
+    assert type(chat).__name__ == "ChatOllama"
+    assert chat.model == config.OLLAMA_MODEL
+    assert chat.num_ctx == config.OLLAMA_NUM_CTX
+    assert chat.temperature == 0
+    assert chat.reasoning is False
+    assert chat._client._client.timeout.read == config.REQUEST_TIMEOUT
+
+
+def test_get_llm_bedrock_profil_inference(faux_aws, monkeypatch):
+    from llama_index.llms.bedrock_converse import BedrockConverse
+
+    monkeypatch.setattr(config, "BEDROCK_MODEL_ID", "eu.mistral.pixtral-large-2502-v1:0")
+    llm = models.get_llm()
+    assert isinstance(llm, BedrockConverse)
+    assert llm._model_kwargs["model"] == "eu.mistral.pixtral-large-2502-v1:0"
+    assert llm.metadata.context_window == config.BEDROCK_CONTEXT_WINDOW
+    assert llm.temperature == 0
+
+
+def test_get_llm_bedrock_modele_connu(faux_aws, monkeypatch):
+    monkeypatch.setattr(config, "BEDROCK_MODEL_ID", "mistral.mistral-large-2407-v1:0")
+    llm = models.get_llm()
+    assert llm._model_kwargs["model"] == "mistral.mistral-large-2407-v1:0"
+    assert llm.metadata.context_window == 32000  # taille connue de LlamaIndex
+
+
+def test_get_chat_model_bedrock(faux_aws):
+    from langchain_aws import ChatBedrockConverse
+
+    chat = models.get_chat_model()
+    assert isinstance(chat, ChatBedrockConverse)
+    assert chat.model_id == config.BEDROCK_MODEL_ID
+    assert chat.timeout == int(config.REQUEST_TIMEOUT)
+
+
+def test_get_chat_model_openai(monkeypatch):
+    from langchain_openai import ChatOpenAI
+
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "cle-de-test")
+    chat = models.get_chat_model()
+    assert isinstance(chat, ChatOpenAI)
+    assert chat.model_name == config.OPENAI_MODEL
+
+
+@pytest.mark.parametrize("fournisseur", ["ollama", "bedrock", "openai"])
+def test_embeddings_toujours_locaux(monkeypatch, fournisseur):
+    monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
+    embed = models.get_embed_model()
+    assert type(embed).__name__ == "OllamaEmbedding"
+    assert embed.model_name == config.EMBED_MODEL
+    assert embed.base_url == config.OLLAMA_HOST
+    assert embed._client._client.timeout.read == config.REQUEST_TIMEOUT
+
+
+def test_get_llm_openai(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "cle-de-test")
+    llm = models.get_llm()
+    assert type(llm).__name__ == "OpenAI"
+    assert llm.model == config.OPENAI_MODEL
+
+
+def test_backend_exists_et_reset(memory_backend, mock_models):
+    assert not memory_backend.exists()
+    contexte = StorageContext.from_defaults(vector_store=memory_backend.store())
+    VectorStoreIndex.from_documents([Document(text="Bonjour")], storage_context=contexte)
+    assert memory_backend.exists()
+    memory_backend.reset()
+    assert not memory_backend.exists()
+    memory_backend.reset()  # sans collection : ne plante pas
+
+
+def test_backend_nom_de_collection_par_defaut(memory_backend):
+    assert memory_backend.collection_name == config.COLLECTION_NAME
+
+
+def test_get_backend_qdrant(monkeypatch):
+    monkeypatch.setattr(config, "VECTOR_STORE", "qdrant")
+    monkeypatch.setattr(config, "QDRANT_URL", "http://qdrant-test:6400")
+    backend = vector_stores.get_backend()
+    assert isinstance(backend, QdrantBackend)
+    assert backend.client._client._host == "qdrant-test"
+    assert backend.client._client._port == 6400
+    backend.client.close()
+
+
+def test_mock_models(mock_models):
+    assert type(mock_models.llm).__name__ == "MockLLM"
+    assert len(mock_models.embed_model.get_text_embedding("test")) == config.EMBED_DIM
