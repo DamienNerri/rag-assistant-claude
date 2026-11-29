@@ -1,0 +1,22 @@
+{
+  "niveau_par_defaut": "public",
+  "documents": {
+    "exemple_guide_interne.md": "public",
+    "charte_informatique.pdf": "public",
+    "note_service_scannee.pdf": "public",
+    "annuaire_et_baremes.xlsx": "public",
+    "procedure_arrivee.docx": "rh"
+  },
+  "sql": "public",
+  "agents": {
+    "documents": "public",
+    "clients": "finance",
+    "audit": "direction"
+  },
+  "utilisateurs": {
+    "alice": {"role": "Salariée", "niveaux": ["public"]},
+    "bruno": {"role": "Ressources humaines", "niveaux": ["public", "rh"]},
+    "chloe": {"role": "Finance", "niveaux": ["public", "finance"]},
+    "david": {"role": "Direction", "niveaux": ["public", "rh", "finance", "direction"]}
+  }
+}
