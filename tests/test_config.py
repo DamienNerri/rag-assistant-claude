@@ -49,3 +49,27 @@ def test_env_example_liste_toutes_les_variables():
     declarees = set(re.findall(r"^([A-Z0-9_]+)=", exemple, flags=re.MULTILINE))
     assert lues, "aucune variable trouvée dans app/config.py"
     assert lues == declarees
+
+
+def test_variable_vide_garde_le_defaut(monkeypatch):
+    monkeypatch.setenv("TOP_K", "")
+    monkeypatch.setenv("OLLAMA_HOST", "  ")
+    assert config._int("TOP_K", 3) == 3
+    assert config._str("OLLAMA_HOST", "http://localhost:11434") == "http://localhost:11434"
+
+
+def test_variable_mal_typee_donne_un_message_clair(monkeypatch):
+    monkeypatch.setenv("EMBED_DIM", "abc")
+    with pytest.raises(ValueError, match="EMBED_DIM doit être un entier"):
+        config._int("EMBED_DIM", 1024)
+
+
+@pytest.mark.parametrize("url", ["qdrant:abc", "http://qdrant:99999"])
+def test_qdrant_host_port_invalide(url):
+    with pytest.raises(ValueError, match="Adresse Qdrant invalide"):
+        config.qdrant_host_port(url)
+
+
+def test_qdrant_host_port_sans_port_ni_crochets_ipv6():
+    assert config.qdrant_host_port("qdrant") == ("qdrant", 6333)
+    assert config.qdrant_host_port("[::1]:6333") == ("::1", 6333)

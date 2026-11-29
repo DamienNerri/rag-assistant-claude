@@ -34,6 +34,8 @@ Il n'y a pas d'étape de build : `ruff check .` et `pytest -q` suffisent (ce son
 - Code, commentaires, messages et docs en français.
 - Aucun réglage en dur hors de `app/config.py` ; chaque nouvelle variable est ajoutée
   aussi dans `.env.example`, commentée, sans secret. Le `.env` n'est jamais commité.
+- Importer les réglages par `from app import config` (puis `config.TOP_K`), pas
+  `from app.config import TOP_K` : les tests rechargent le module.
 - Ne jamais nommer un fichier comme une bibliothèque (`langchain.py`, `ollama.py`, `qdrant.py`…).
 - Réponse hors documents ou document interdit : toujours `config.NOT_FOUND`, sans jamais
   révéler qu'un document interdit existe.

@@ -7,8 +7,12 @@ __pycache__/
 
 # Secrets : on ne commite jamais le .env (seulement .env.example)
 .env
+.env.*
+!.env.example
 
 # Données générées en local
+data/*
+!data/.gitkeep
 qdrant_storage/
 pgdata/
 mlruns/

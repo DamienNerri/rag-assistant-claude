@@ -11,16 +11,35 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _raw(name: str) -> str | None:
+    """Valeur brute de la variable ; une variable vide compte comme absente."""
+    value = os.getenv(name)
+    return None if value is None or value.strip() == "" else value.strip()
+
+
 def _str(name: str, default: str = "") -> str:
-    return os.getenv(name, default)
+    value = _raw(name)
+    return default if value is None else value
 
 
 def _int(name: str, default: int) -> int:
-    return int(os.getenv(name, str(default)))
+    value = _raw(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(f"{name} doit être un entier, reçu {value!r}") from None
 
 
 def _float(name: str, default: float) -> float:
-    return float(os.getenv(name, str(default)))
+    value = _raw(name)
+    if value is None:
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        raise ValueError(f"{name} doit être un nombre, reçu {value!r}") from None
 
 
 # --- Modèles -----------------------------------------------------------------
@@ -75,9 +94,16 @@ SYSTEM_PROMPT = (
 
 
 def qdrant_host_port(url: str | None = None) -> tuple[str, int]:
-    """Renvoie (hôte, port) à partir de « http://hote:port » ou de « hote:port »."""
+    """Renvoie (hôte, port) à partir de « http://hote:port » ou de « hote:port ».
+
+    Sans argument, lit QDRANT_URL. Sans port, on prend 6333 (port HTTP de Qdrant).
+    """
     url = url or QDRANT_URL
     if "://" not in url:
         url = f"http://{url}"
-    parsed = urlparse(url)
-    return parsed.hostname or "localhost", parsed.port or 6333
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(f"Adresse Qdrant invalide : {url!r} (attendu hote:port)") from None
+    return parsed.hostname or "localhost", port or 6333
