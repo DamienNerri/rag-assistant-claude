@@ -7,8 +7,12 @@ __pycache__/
 
 # Secrets : on ne commite jamais le .env (seulement .env.example)
 .env
+.env.*
+!.env.example
 
 # Données générées en local
+data/*
+!data/.gitkeep
 qdrant_storage/
 pgdata/
 mlruns/
@@ -18,6 +22,7 @@ eval/results.csv
 
 # Documents : seuls les documents fictifs de Nordelia sont commités (les tests en ont besoin)
 documents/*
+!documents/.gitkeep
 !documents/exemple_guide_interne.md
 !documents/charte_informatique.pdf
 !documents/note_service_scannee.pdf

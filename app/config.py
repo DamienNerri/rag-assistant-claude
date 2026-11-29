@@ -1,0 +1,109 @@
+"""Tous les réglages du projet, lus dans l'environnement ou dans un fichier .env.
+
+Aucune autre partie du code ne doit contenir de valeur en dur : on importe d'ici.
+"""
+
+import os
+from urllib.parse import urlparse
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _raw(name: str) -> str | None:
+    """Valeur brute de la variable ; une variable vide compte comme absente."""
+    value = os.getenv(name)
+    return None if value is None or value.strip() == "" else value.strip()
+
+
+def _str(name: str, default: str = "") -> str:
+    value = _raw(name)
+    return default if value is None else value
+
+
+def _int(name: str, default: int) -> int:
+    value = _raw(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(f"{name} doit être un entier, reçu {value!r}") from None
+
+
+def _float(name: str, default: float) -> float:
+    value = _raw(name)
+    if value is None:
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        raise ValueError(f"{name} doit être un nombre, reçu {value!r}") from None
+
+
+# --- Modèles -----------------------------------------------------------------
+LLM_PROVIDER = _str("LLM_PROVIDER", "ollama")  # ollama, bedrock ou openai
+OLLAMA_HOST = _str("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA_MODEL = _str("OLLAMA_MODEL", "qwen3.5:9b")
+BEDROCK_MODEL_ID = _str("BEDROCK_MODEL_ID", "eu.mistral.pixtral-large-2502-v1:0")
+AWS_REGION = _str("AWS_REGION", "eu-north-1")
+OPENAI_MODEL = _str("OPENAI_MODEL", "gpt-4o-mini")
+EMBED_MODEL = _str("EMBED_MODEL", "bge-m3")
+EMBED_DIM = _int("EMBED_DIM", 1024)
+REQUEST_TIMEOUT = _float("REQUEST_TIMEOUT", 600)
+# Sans limite explicite, LlamaIndex réserve le contexte maximal du modèle (~18 Go).
+OLLAMA_NUM_CTX = _int("OLLAMA_NUM_CTX", 8192)
+
+# --- Base vectorielle --------------------------------------------------------
+VECTOR_STORE = _str("VECTOR_STORE", "qdrant")  # qdrant ou pgvector
+QDRANT_URL = _str("QDRANT_URL", "http://localhost:6333")
+COLLECTION_NAME = _str("COLLECTION_NAME", "documents")
+PG_HOST = _str("PG_HOST", "localhost")
+PG_PORT = _int("PG_PORT", 5432)
+PG_USER = _str("PG_USER", "rag")
+PG_PASSWORD = _str("PG_PASSWORD", "rag")
+PG_DATABASE = _str("PG_DATABASE", "rag")
+
+# --- Sources -----------------------------------------------------------------
+DOCUMENTS_DIR = _str("DOCUMENTS_DIR", "./documents")
+OCR_LANG = _str("OCR_LANG", "fra")
+DATABASE_URL = _str("DATABASE_URL")
+NOTION_TOKEN = _str("NOTION_TOKEN")
+NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
+
+# --- Droits ------------------------------------------------------------------
+ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")
+
+# --- RAG ---------------------------------------------------------------------
+CHUNK_SIZE = _int("CHUNK_SIZE", 256)
+CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)
+TOP_K = _int("TOP_K", 3)
+SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.45)
+
+# Même message qu'un document soit absent ou interdit : on ne révèle jamais
+# qu'un document interdit existe.
+NOT_FOUND = "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+
+SYSTEM_PROMPT = (
+    "Tu es un assistant interne. Réponds uniquement à partir des extraits fournis. "
+    "Si la réponse ne s'y trouve pas, réponds exactement : "
+    f"« {NOT_FOUND} » sans rien inventer. "
+    "Réponds en français, de façon concise."
+)
+
+
+def qdrant_host_port(url: str | None = None) -> tuple[str, int]:
+    """Renvoie (hôte, port) à partir de « http://hote:port » ou de « hote:port ».
+
+    Sans argument, lit QDRANT_URL. Sans port, on prend 6333 (port HTTP de Qdrant).
+    """
+    url = url or QDRANT_URL
+    if "://" not in url:
+        url = f"http://{url}"
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(f"Adresse Qdrant invalide : {url!r} (attendu hote:port)") from None
+    return parsed.hostname or "localhost", port or 6333

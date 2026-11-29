@@ -1,0 +1,75 @@
+import importlib
+import re
+from pathlib import Path
+
+import pytest
+
+from app import config
+
+
+@pytest.mark.parametrize(
+    ("url", "attendu"),
+    [
+        ("http://qdrant:6333", ("qdrant", 6333)),
+        ("https://exemple.fr:7000", ("exemple.fr", 7000)),
+        ("qdrant:6333", ("qdrant", 6333)),
+        ("localhost:6334", ("localhost", 6334)),
+    ],
+)
+def test_qdrant_host_port(url, attendu):
+    assert config.qdrant_host_port(url) == attendu
+
+
+def test_qdrant_host_port_par_defaut_utilise_qdrant_url():
+    assert config.qdrant_host_port() == config.qdrant_host_port(config.QDRANT_URL)
+
+
+def test_variable_d_environnement_remplace_le_defaut(monkeypatch):
+    monkeypatch.setenv("TOP_K", "7")
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.2")
+    try:
+        importlib.reload(config)
+        assert config.TOP_K == 7
+        assert config.OLLAMA_MODEL == "llama3.2"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_not_found_parle_des_documents_accessibles():
+    assert "documents auxquels vous avez accès" in config.NOT_FOUND
+    assert config.NOT_FOUND in config.SYSTEM_PROMPT
+
+
+def test_env_example_liste_toutes_les_variables():
+    racine = Path(__file__).resolve().parent.parent
+    source = (racine / "app" / "config.py").read_text(encoding="utf-8")
+    lues = set(re.findall(r'_(?:str|int|float)\("([A-Z0-9_]+)"', source))
+    exemple = (racine / ".env.example").read_text(encoding="utf-8")
+    declarees = set(re.findall(r"^([A-Z0-9_]+)=", exemple, flags=re.MULTILINE))
+    assert lues, "aucune variable trouvée dans app/config.py"
+    assert lues == declarees
+
+
+def test_variable_vide_garde_le_defaut(monkeypatch):
+    monkeypatch.setenv("TOP_K", "")
+    monkeypatch.setenv("OLLAMA_HOST", "  ")
+    assert config._int("TOP_K", 3) == 3
+    assert config._str("OLLAMA_HOST", "http://localhost:11434") == "http://localhost:11434"
+
+
+def test_variable_mal_typee_donne_un_message_clair(monkeypatch):
+    monkeypatch.setenv("EMBED_DIM", "abc")
+    with pytest.raises(ValueError, match="EMBED_DIM doit être un entier"):
+        config._int("EMBED_DIM", 1024)
+
+
+@pytest.mark.parametrize("url", ["qdrant:abc", "http://qdrant:99999"])
+def test_qdrant_host_port_invalide(url):
+    with pytest.raises(ValueError, match="Adresse Qdrant invalide"):
+        config.qdrant_host_port(url)
+
+
+def test_qdrant_host_port_sans_port_ni_crochets_ipv6():
+    assert config.qdrant_host_port("qdrant") == ("qdrant", 6333)
+    assert config.qdrant_host_port("[::1]:6333") == ("::1", 6333)
