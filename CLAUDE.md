@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+## But du projet
+
+Assistant RAG local (guide « Construire un RAG local de A à Z ») : répondre aux questions sur
+des documents internes (PDF, scans, Word, Excel), une base helpdesk SQL et une base clients
+Notion, en respectant les droits de chaque utilisateur. Construit ticket par ticket.
+
+## Arborescence
+
+- `app/` : code de l'application. `app/config.py` contient **tous** les réglages.
+- `tests/` : tests pytest (un fichier `test_<module>.py` par module).
+- `documents/` : documents à indexer (seuls les documents fictifs listés dans `.gitignore` sont commités).
+- `data/` : données générées ou bases locales (non commitées).
+- `eval/` : questions de référence et évaluation.
+- `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
+- `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
+- `.github/workflows/ci.yml` : CI (ruff + pytest) sur push vers `main` et sur pull request.
+
+## Commandes
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+ruff check .
+pytest -q
+```
+
+Il n'y a pas d'étape de build : `ruff check .` et `pytest -q` suffisent (ce sont celles de la CI).
+
+## Conventions
+
+- Python 3.12, ruff (règles E, F, I, N, UP, B, lignes de 100 caractères).
+- Code, commentaires, messages et docs en français.
+- Aucun réglage en dur hors de `app/config.py` ; chaque nouvelle variable est ajoutée
+  aussi dans `.env.example`, commentée, sans secret. Le `.env` n'est jamais commité.
+- Ne jamais nommer un fichier comme une bibliothèque (`langchain.py`, `ollama.py`, `qdrant.py`…).
+- Réponse hors documents ou document interdit : toujours `config.NOT_FOUND`, sans jamais
+  révéler qu'un document interdit existe.
+- Branches `claude/tkt-<n>-<slug>`, une PR par ticket, jamais de push sur `main`.
+
+## Règle des tests
+
+**Les tests tournent sans Ollama, Docker, Notion ni Tesseract.** On utilise des faux :
+MockLLM, Qdrant en mémoire, faux client Notion. Ce qui demande un vrai modèle ou un vrai
+service est décrit dans la section « À vérifier sur le Mac » de la PR et du journal.
+
+## Definition of done
+
+1. Les critères d'acceptation du ticket sont remplis, avec une preuve pour chacun.
+2. `ruff check .` et `pytest -q` passent en local et dans la CI.
+3. Tests ajoutés ou adaptés pour le code modifié.
+4. `.env.example` à jour si une variable a été ajoutée.
+5. Entrée de journal `docs/journal/AAAA-MM-JJ-TKT-<n>.md` écrite.
+6. PR ouverte avec « À vérifier sur le Mac » et « 🎤 En entretien ».
+
+## Journal des tests
+
+Chaque ticket ajoute `docs/journal/AAAA-MM-JJ-TKT-<n>.md` : contexte, commandes exactes,
+résultats (tests passés, durée), comparaison avec l'entrée précédente, et ce qui n'a pas pu
+être vérifié dans le cloud (avec la commande à lancer sur le Mac).

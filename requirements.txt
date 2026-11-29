@@ -1,0 +1,40 @@
+# Orchestration
+llama-index-core>=0.14,<0.15
+llama-index-llms-ollama
+llama-index-llms-bedrock-converse
+llama-index-llms-openai
+llama-index-embeddings-ollama
+langchain>=1.0,<2
+langchain-ollama
+langchain-aws
+langchain-openai
+
+# Bases vectorielles
+llama-index-vector-stores-qdrant
+llama-index-vector-stores-postgres
+qdrant-client>=1.10
+psycopg2-binary
+
+# Lecture des sources
+pypdf
+pytesseract
+pdf2image
+python-docx
+openpyxl
+notion-client>=3,<4
+sqlalchemy>=2
+
+# API
+fastapi
+uvicorn[standard]
+python-multipart
+pyjwt>=2.10
+pwdlib[argon2]
+
+# LLMOps
+ragas==0.4.4
+mlflow>=3,<4
+langsmith
+
+# Configuration
+python-dotenv
