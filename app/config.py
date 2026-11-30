@@ -81,6 +81,14 @@ AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
 # --- Droits ------------------------------------------------------------------
 ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")
 
+# --- API -----------------------------------------------------------------------
+ACCOUNTS_FILE = _str("ACCOUNTS_FILE", "./comptes.json")
+# Vide par défaut : aucun jeton n'est alors ni créé ni lu
+JWT_SECRET = _str("JWT_SECRET")
+TOKEN_MINUTES = _int("TOKEN_MINUTES", 30)
+QUESTION_MIN_CHARS = _int("QUESTION_MIN_CHARS", 3)
+QUESTION_MAX_CHARS = _int("QUESTION_MAX_CHARS", 2000)
+
 # --- RAG ---------------------------------------------------------------------
 CHUNK_SIZE = _int("CHUNK_SIZE", 256)
 CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)

@@ -36,8 +36,9 @@ def _sans_ocr(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _sans_base_sql(monkeypatch, tmp_path):
-    """Aucun test n'utilise les bases du .env : ni le helpdesk, ni le journal d'audit."""
+    """Aucun test n'utilise les bases du .env : ni le helpdesk, ni l'audit, ni le secret JWT."""
     monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(config, "JWT_SECRET", "")
     monkeypatch.setattr(config, "AUDIT_DB_URL", f"sqlite:///{tmp_path / 'audit.db'}")
 
 
