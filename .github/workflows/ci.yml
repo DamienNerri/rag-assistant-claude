@@ -27,3 +27,34 @@ jobs:
         run: ruff check .
       - name: Tests
         run: pytest -q
+
+  docker:
+    needs: qualite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # Leurres : ce que le poste d'un développeur contient et qui ne doit jamais entrer
+      - name: Poser des leurres
+        run: |
+          mkdir -p .venv qdrant_storage pgdata mlruns
+          for f in .env app/.env .venv/leurre qdrant_storage/leurre pgdata/leurre \
+                   mlruns/leurre mlflow.db audit.db app/leurre.db data/leurre.txt \
+                   app/leurre.pem scripts/leurre.csv eval/results.csv; do
+            echo leurre > "$f"
+          done
+      - name: Construire l'image
+        run: docker build -t rag-assistant-claude:ci .
+      - name: Ni donnée ni secret dans l'image, utilisateur non root
+        run: |
+          docker run --rm -i rag-assistant-claude:ci sh -s <<'FIN'
+          set -eu
+          test "$(id -u)" != 0
+          tesseract --list-langs | grep -qx fra
+          command -v pdftoppm
+          python -c 'import app.api'
+          trouves=$(find /app \( -name '.env*' -o -name '*.db' -o -name leurre -o -name '*.json' \
+            -o -name '*.pem' -o -name '*.csv' -o -name .git -o -name .venv -o -path /app/data -o -path /app/documents \))
+          echo "interdits trouvés : ${trouves:-aucun}"
+          test -z "$trouves"
+          FIN

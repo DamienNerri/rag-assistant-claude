@@ -1,0 +1,8 @@
+# Liste blanche : seuls ces fichiers entrent dans l'image. Ni le .env, ni .venv, qdrant_storage,
+# pgdata, mlruns, mlflow.db, *.db, .git, ni les documents, données, droits et comptes (montés).
+*
+!requirements.txt
+!main.py
+!app/**/*.py
+!eval/**/*.py
+!scripts/**/*.py

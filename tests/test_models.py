@@ -61,12 +61,6 @@ def test_base_vectorielle_inconnue(monkeypatch):
         vector_stores.get_backend()
 
 
-def test_pgvector_pas_encore_disponible(monkeypatch):
-    monkeypatch.setattr(config, "VECTOR_STORE", "pgvector")
-    with pytest.raises(ValueError, match="pas encore disponible"):
-        vector_stores.get_backend()
-
-
 def test_importer_app_models_ne_charge_aucun_fournisseur():
     assert _fournisseurs_charges("import app.models, app.vector_stores") == []
 
