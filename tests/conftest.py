@@ -35,9 +35,10 @@ def _sans_ocr(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _sans_base_sql(monkeypatch):
-    """Aucun test ne lit la base du .env : load_all() ne lit que les fichiers."""
+def _sans_base_sql(monkeypatch, tmp_path):
+    """Aucun test n'utilise les bases du .env : ni le helpdesk, ni le journal d'audit."""
     monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(config, "AUDIT_DB_URL", f"sqlite:///{tmp_path / 'audit.db'}")
 
 
 @pytest.fixture

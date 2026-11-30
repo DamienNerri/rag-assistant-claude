@@ -48,8 +48,8 @@ def main(argv=None) -> int:
     if args.agent:
         # Importés seulement ici : sans --agent, le programme tourne sans eux.
         try:
-            importlib.import_module("app.audit")
             importlib.import_module("app.agents")
+            importlib.import_module("app.audit")
         except ModuleNotFoundError as erreur:
             if erreur.name not in ("app.agents", "app.audit"):
                 raise  # une dépendance manque : ne pas le masquer
