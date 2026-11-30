@@ -114,6 +114,9 @@ def test_docx_with_an_endless_heading_can_be_indexed(tmp_path, monkeypatch):
     [section] = load_docx(tmp_path / "t.docx")
 
     assert len(section.metadata["section"]) == config.SECTION_MAX_CHARS
+    # Texte court : on teste la longueur des métadonnées, pas le découpage en phrases
+    # (qui charge NLTK, dont la CI refuse le cache).
+    section.set_content("Texte.")
     assert split([section])
     monkeypatch.setattr(config, "SECTION_MAX_CHARS", 10)
     assert load_docx(tmp_path / "t.docx")[0].metadata["section"] == "mot accent"
