@@ -37,7 +37,7 @@ ITEMS = [
 
 @pytest.fixture
 def mlflow_temporaire(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'mlflow.db'}")
+    monkeypatch.setattr(config, "MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'suivi.db'}")
     monkeypatch.setattr(config, "MLFLOW_EXPERIMENT", "test")
     # Sans cela, les artefacts iraient dans mlruns/ du dossier courant.
     monkeypatch.chdir(tmp_path)
@@ -61,13 +61,15 @@ def test_telemetrie_coupee_avant_les_imports():
         "assert os.environ['RAGAS_DO_NOT_TRACK'] == 'true';"
         "assert os.environ['MLFLOW_DISABLE_TELEMETRY'] == 'true'"
     )
-    subprocess.run([sys.executable, "-c", code], cwd=RACINE, check=True)
+    env = {**os.environ, "RAGAS_DO_NOT_TRACK": "false", "MLFLOW_DISABLE_TELEMETRY": "false"}
+    subprocess.run([sys.executable, "-c", code], cwd=RACINE, check=True, env=env)
 
 
 def test_langsmith_est_coupe_dans_les_tests():
     from langsmith.utils import tracing_is_enabled
 
     assert not tracing_is_enabled()
+    assert os.environ["LANGSMITH_TRACING_V2"] == "false"
 
 
 def test_collect_samples():
@@ -89,7 +91,7 @@ def test_collect_samples():
 def test_run_params(monkeypatch, fournisseur, attendu):
     monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
     monkeypatch.setattr(config, "CHUNK_SIZE", 512)
-    monkeypatch.setattr(config, "VECTOR_STORE", "pgvector")
+    monkeypatch.setattr(config, "VECTOR_STORE", "PgVector")
     p = run_eval.run_params()
     assert p["llm_provider"] == fournisseur.lower()
     assert p["llm_model"] == p["judge_model"] == getattr(config, attendu)
@@ -102,7 +104,13 @@ def _df(references, reponses, notes):
     import pandas as pd
 
     return pd.DataFrame(
-        {"reference": references, "response": reponses, **{n: notes for n in run_eval.METRIQUES}}
+        {
+            "reference": references,
+            "response": reponses,
+            # Comme RagEngine.ask : un refus ne rend aucun extrait
+            "retrieved_contexts": [[] if r == config.NOT_FOUND else ["extrait"] for r in reponses],
+            **{n: notes for n in run_eval.METRIQUES},
+        }
     )
 
 
@@ -131,12 +139,28 @@ def test_moyennes_refus_manque():
 
 
 def test_moyennes_juge_en_panne():
-    # context_precision vaut 0 sans extrait, sans même appeler le juge : pas une note du juge.
-    df = _df(["r1", "r2", SANS_REPONSE], ["bon", "bon", config.NOT_FOUND], [math.nan] * 3)
+    # Refus à tort : context_precision vaut 0 sans appeler le juge, pas une note du juge.
+    df = _df(
+        ["r1", "r2", "r3", SANS_REPONSE],
+        ["bon", "bon", config.NOT_FOUND, config.NOT_FOUND],
+        [math.nan] * 4,
+    )
     df.loc[2, "context_precision"] = 0.0
     scores, manquantes = run_eval.moyennes(df)
-    assert scores == {}
-    assert set(manquantes.values()) == {2}
+    assert set(scores) == {"refus_corrects", "refus_a_tort"}
+    assert manquantes["context_precision"] == 2
+    assert manquantes["faithfulness"] == 3
+
+
+@pytest.mark.parametrize(("notees", "compte"), [(1, False), (2, True), (4, True)])
+def test_moyennes_panne_en_cours_de_calcul(notees, compte):
+    # Ollama tombe après `notees` questions sur 4 : il en faut au moins la moitié.
+    df = _df(["r"] * 4, ["bon"] * 4, [1.0] * notees + [math.nan] * (4 - notees))
+    assert ("faithfulness" in run_eval.moyennes(df)[0]) is compte
+
+
+def test_moyennes_sans_question_sans_reponse():
+    assert "refus_corrects" not in run_eval.moyennes(_df(["r1"], ["bon"], [1.0]))[0]
 
 
 def test_evaluer_passe_le_juge_local_et_les_delais(monkeypatch):
@@ -178,6 +202,7 @@ def test_journaliser_dans_mlflow(mlflow_temporaire, tmp_path):
     assert [a.path for a in client.list_artifacts(run_id)] == ["results.csv"]
     assert run.info.artifact_uri.startswith(str(tmp_path))
     assert client.get_experiment(run.info.experiment_id).name == "test"
+    assert mlflow_temporaire.get_tracking_uri() == config.MLFLOW_TRACKING_URI
 
 
 class FauxBackend:
@@ -213,7 +238,7 @@ def pret(monkeypatch, mlflow_temporaire, tmp_path):
     monkeypatch.setattr(config, "EVAL_USER", "bruno")
     monkeypatch.setattr("app.vector_stores.get_backend", lambda: FauxBackend(True))
     monkeypatch.setattr("app.rag.RagEngine", lambda: moteur)
-    monkeypatch.setattr("eval.calibrer_seuil.lire_questions", lambda: ITEMS)
+    monkeypatch.setattr("eval.run_eval.lire_questions", lambda: ITEMS)
     monkeypatch.setattr(run_eval, "RESULTATS", tmp_path / "results.csv")
     return SimpleNamespace(moteur=moteur, mlflow=mlflow_temporaire, csv=tmp_path / "results.csv")
 
@@ -242,8 +267,8 @@ def test_main_bout_en_bout_sans_juge(monkeypatch, pret, capsys):
 
 
 def test_main_juge_en_echec_ne_journalise_rien(monkeypatch, pret, capsys):
-    notes = _df(["r1", SANS_REPONSE], ["bon", config.NOT_FOUND], [math.nan, 0.0])
-    notes.loc[0, "context_precision"] = 0.5  # une seule métrique notée ne suffit pas
+    notes = _df(["r1", SANS_REPONSE], ["bon", config.NOT_FOUND], [0.5, 0.0])
+    notes.loc[0, "context_precision"] = math.nan  # une seule métrique en échec suffit
     monkeypatch.setattr(run_eval, "evaluer", lambda dataset: notes)
     assert run_eval.main() == 1
     assert _runs(pret.mlflow) == [] and pret.csv.exists()
@@ -251,7 +276,7 @@ def test_main_juge_en_echec_ne_journalise_rien(monkeypatch, pret, capsys):
 
 
 def test_main_index_vide_n_appelle_pas_le_juge(monkeypatch, pret, capsys):
-    monkeypatch.setattr("eval.calibrer_seuil.lire_questions", lambda: ITEMS[1:])
+    monkeypatch.setattr("eval.run_eval.lire_questions", lambda: ITEMS[1:])
     monkeypatch.setattr(run_eval, "evaluer", interdit)
     assert run_eval.main() == 1
     assert "aucune question" in capsys.readouterr().out

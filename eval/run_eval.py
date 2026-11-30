@@ -12,14 +12,15 @@ Les moyennes portent sur les questions qui ont une réponse dans les documents :
 le bon comportement est de refuser, et Ragas le noterait 0. Deux comptes à part :
 refus_corrects (questions sans réponse refusées) et refus_a_tort (avec réponse, refusées).
 Les scores sont indicatifs : le juge est un petit modèle local, qui se note lui-même. Deux
-runs dont le nombre de notes manquantes (<métrique>_missing) diffère se comparent mal.
+runs dont le nombre de notes manquantes (<métrique>_missing) diffère se comparent mal, et rien
+n'est journalisé si le juge n'a pas noté au moins la moitié des réponses sur une métrique.
+Une réponse refusée à tort perd ses extraits : elle compte aussi comme une faute de recherche.
 
 ATTENTION : david voit tous les niveaux, donc results.csv et son artefact MLflow contiennent
 des extraits rh et direction. Ils restent sur le Mac si MLFLOW_TRACKING_URI est local ; un
 LLM_PROVIDER distant (openai, bedrock) reçoit, lui, tous les extraits.
 """
 
-import math
 import os
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ os.environ["RAGAS_DO_NOT_TRACK"] = "true"
 os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
 
 from app import config  # noqa: E402
-from eval.calibrer_seuil import SANS_REPONSE  # noqa: E402
+from eval.calibrer_seuil import SANS_REPONSE, lire_questions  # noqa: E402
 
 RESULTATS = Path(__file__).resolve().parent / "results.csv"
 METRIQUES = ("faithfulness", "answer_relevancy", "context_precision", "context_recall")
@@ -117,20 +118,22 @@ def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
     sans = df[df["reference"] == SANS_REPONSE]
     scores, manquantes = {}, {}
     for nom in METRIQUES:
-        # Sans extrait, Ragas donne context_precision = 0 sans appeler le juge : ce 0 est
-        # une vraie faute ici, mais ne prouve pas que le juge fonctionne (voir main).
         moyenne = avec[nom].mean()  # ignore les notes manquantes
         manquantes[nom] = int(avec[nom].isna().sum())
-        if not math.isnan(moyenne):
+        # Sans extrait, Ragas donne 0 à context_precision sans appeler le juge : ces lignes
+        # comptent dans la moyenne, mais ne prouvent pas que le juge fonctionne.
+        notables = avec[avec["retrieved_contexts"].map(len) > 0]
+        notees = int(notables[nom].notna().sum())
+        if notees and 2 * notees >= len(notables):
             scores[nom] = float(moyenne)
-    if len(scores) == len(METRIQUES):
+    scores["refus_a_tort"] = float((avec["response"] == config.NOT_FOUND).mean())
+    if len(sans):
         scores["refus_corrects"] = float((sans["response"] == config.NOT_FOUND).mean())
-        scores["refus_a_tort"] = float((avec["response"] == config.NOT_FOUND).mean())
     return scores, manquantes
 
 
 def ouvrir_mlflow() -> None:
-    """Ouvre le suivi MLflow avant le long calcul : une adresse invalide échoue tout de suite."""
+    """Ouvre le suivi MLflow ; appelé avant le long calcul pour échouer avant lui."""
     import mlflow
 
     mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
@@ -154,7 +157,6 @@ def main() -> int:
     from app.access import UnknownUserError, get_user
     from app.rag import RagEngine
     from app.vector_stores import get_backend
-    from eval import calibrer_seuil
 
     try:
         user = get_user(config.EVAL_USER)
@@ -166,12 +168,13 @@ def main() -> int:
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
     ouvrir_mlflow()
-    dataset = collect_samples(RagEngine(), calibrer_seuil.lire_questions(), user)
+    dataset = collect_samples(RagEngine(), lire_questions(), user)
     # Collection vide, ou utilisateur sans niveau : tous les scores vaudraient 0.
     if not any(e.retrieved_contexts for e in dataset.samples):
         print(
             f"L'index {config.COLLECTION_NAME!r} n'a donné d'extrait à aucune question : "
-            f"réindexez, ou vérifiez les niveaux de {user.login}."
+            f"réindexez, vérifiez les niveaux de {user.login} ou baissez SIMILARITY_CUTOFF "
+            "(ou le LLM refuse tout)."
         )
         return 1
     df = evaluer(dataset)
@@ -185,8 +188,9 @@ def main() -> int:
     if any(nom not in scores for nom in METRIQUES):
         print(f"Juge en échec : rien n'est journalisé. Détail dans {RESULTATS}")
         return 1
-    print(f"{'refus_corrects':18} {scores['refus_corrects']:.3f}")
-    print(f"{'refus_a_tort':18} {scores['refus_a_tort']:.3f}")
+    for nom in ("refus_corrects", "refus_a_tort"):
+        if nom in scores:
+            print(f"{nom:18} {scores[nom]:.3f}")
     run_id = journaliser(run_params(), scores, manquantes, RESULTATS)
     print(f"Run MLflow {run_id}, détail dans {RESULTATS}")
     return 0
