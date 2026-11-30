@@ -1,0 +1,129 @@
+{
+  "date": "2026-11-30",
+  "embedding_rag": "embeddinggemma",
+  "nb_questions": 16,
+  "horodatage": "2026-11-30T04:24:18",
+  "rapide": false,
+  "materiel": {
+    "puce": "Apple M3",
+    "memoire_octets": 17179869184,
+    "macos": "15.7.8",
+    "ollama": "0.40.16",
+    "memoire_go": 16
+  },
+  "embeddings": [
+    {
+      "tag": "bge-m3",
+      "nom": "bge-m3:latest",
+      "type": "embed",
+      "taille_go": 1.157672605,
+      "hit@1": 0.8571428571428571,
+      "hit@3": 1.0,
+      "mrr": 0.9285714285714286,
+      "indexation_s": 2.496678957992117,
+      "requete_s": 0.028275785787887538
+    },
+    {
+      "tag": "qwen3-embedding:0.6b",
+      "nom": "qwen3-embedding:0.6b",
+      "type": "embed",
+      "taille_go": 0.639150858,
+      "hit@1": 0.8571428571428571,
+      "hit@3": 1.0,
+      "mrr": 0.9285714285714286,
+      "indexation_s": 1.8964360410027439,
+      "requete_s": 0.02701220821472816
+    },
+    {
+      "tag": "embeddinggemma",
+      "nom": "embeddinggemma:latest",
+      "type": "embed",
+      "taille_go": 0.621875917,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0,
+      "indexation_s": 1.3665760420117294,
+      "requete_s": 0.018460877930920105
+    },
+    {
+      "tag": "nomic-embed-text",
+      "nom": "nomic-embed-text:latest",
+      "type": "embed",
+      "taille_go": 0.27430245,
+      "hit@1": 0.7142857142857143,
+      "hit@3": 0.7857142857142857,
+      "mrr": 0.75,
+      "indexation_s": 1.2258250419981778,
+      "requete_s": 0.013486889857241684
+    }
+  ],
+  "llm": [
+    {
+      "tag": "qwen3.5:9b",
+      "nom": "qwen3.5:9b",
+      "type": "llm",
+      "taille_go": 7.639229431,
+      "chargement_s": 3.922373375,
+      "tokens_s": 20.377399860301857,
+      "memoire_octets": 8066718164,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 2.83637874724991
+    },
+    {
+      "tag": "ministral-3:8b",
+      "nom": "ministral-3:8b",
+      "type": "llm",
+      "taille_go": 6.022236616,
+      "chargement_s": 3.814905083,
+      "tokens_s": 11.944293725152882,
+      "memoire_octets": 6223917218,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 3.930496208375189
+    },
+    {
+      "tag": "gemma4:e4b",
+      "nom": "gemma4:e4b",
+      "type": "llm",
+      "taille_go": 9.461576343,
+      "chargement_s": 6.559166666,
+      "tokens_s": 24.567780739880387,
+      "memoire_octets": 9458090488,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 2.295389651124424
+    },
+    {
+      "tag": "llama3.2:3b",
+      "nom": "llama3.2:latest",
+      "type": "llm",
+      "taille_go": 2.019393189,
+      "chargement_s": 1.82002675,
+      "tokens_s": 26.23612600976229,
+      "memoire_octets": 3039423364,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 1.558399283874678
+    },
+    {
+      "tag": "mistral:7b",
+      "nom": "mistral:latest",
+      "type": "llm",
+      "taille_go": 4.372824384,
+      "chargement_s": 3.022997375,
+      "tokens_s": 13.517318760522247,
+      "memoire_octets": 5500336864,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 4.811349911564321
+    }
+  ],
+  "ignores": [],
+  "questions_ignorees": []
+}
