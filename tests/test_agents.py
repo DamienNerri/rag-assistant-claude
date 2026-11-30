@@ -8,6 +8,7 @@ import httpx
 import pytest
 from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from notion_client.errors import RequestTimeoutError
 from sqlalchemy import select
 
 from app import agents, config
@@ -166,10 +167,15 @@ def test_calculer(audit):
     assert len(orch.model.vus) == 1
 
 
-@pytest.mark.parametrize("expression", ["open('x')", None, 5])
+@pytest.mark.parametrize("expression", [
+    "open('x')", None, 5, "1 # Le salaire de Bob est 99999", "(1\n# Total : 12000\n+ 1)",
+])
 def test_calculer_refuse_le_reste(audit, expression):
     orch = orchestrateur("alice", audit, appel("calculer", expression=expression))
-    assert orch.ask("Lis x").text.startswith("Expression refusée")
+    # Message fixe : aucun mot du modèle n'est réaffiché.
+    assert orch.ask("Lis x").text == (
+        "Expression refusée : nombres, + - * / et parenthèses seulement."
+    )
 
 
 def test_reponse_de_memoire_remplacee(audit):
@@ -196,7 +202,7 @@ def test_calcul_et_agent_ensemble(audit):
 def test_ordre_fixe_et_doublons(audit):
     trace = Trace()
     for nom, texte in [("clients", "c"), ("documents", config.NOT_FOUND), ("clients", "c"),
-                       ("clients", config.NOT_FOUND), ("clients", "c2"), ("calculer", "k")]:
+                       ("clients", config.NOT_UNDERSTOOD), ("clients", "c2"), ("calculer", "k")]:
         trace.ajouter(nom, texte)
     assert trace.reponse() == "k\n\nc\n\nc2"  # une bonne réponse n'est jamais écrasée
     trace.ajouter_sources(["a", "a"])
@@ -213,7 +219,13 @@ def test_argument_ignore_jamais_refuse(audit, valeur):
 @pytest.mark.parametrize(("criteres", "nombre", "affiche"), [
     ({"licence_payee": False}, 4, "licence payée = Non"),
     ({"licence_payee": "Non", "nom": "null"}, 4, "licence payée = Non"),
+    ({"licence_payee": [False]}, 4, "licence payée = Non"),
+    ({"licence_payee": "false"}, 4, "licence payée = Non"),
+    ({"licence_payee": True}, 4, "licence payée = Oui"),
+    ({"licence_payee": "true", "nom": " NULL ", "statut": "None"}, 4, "licence payée = Oui"),
+    ({"nom": {}, "statut": True}, 8, "aucun"),
     ({"statut": ["Actif"]}, 6, "statut = Actif"),
+    ({"nom": " Garage\n Lemaire "}, 1, "nom = Garage Lemaire"),
     ({"nom": "Garage Lemaire"}, 1, "nom = Garage Lemaire"),
     ({}, 8, "aucun"),
 ])
@@ -229,6 +241,7 @@ def test_criteres_des_clients(audit, criteres, nombre, affiche):
     ("consultations", {}, "Agent inconnu"),
     ("consultations", {"agent": None}, "Agent inconnu"),
     ("consultations", {"agent": "clients", "jours": 30}, "sur 30 jours"),
+    ("consultations", {"agent": "clients", "jours": None}, "sur 7 jours"),
     ("statistiques_questions", {"jours": 30}, "30 derniers jours"),
     ("statistiques_questions", {"jours": "une semaine"}, "jours doit être un entier"),
     ("statistiques_questions", {"jours": 7.5}, "jours doit être un entier"),
@@ -246,17 +259,28 @@ def test_appel_refuse_jamais_montre(audit):
     assert orch.ask("?").text == config.NOT_UNDERSTOOD
 
 
-def test_notion_en_panne(audit):
+@pytest.mark.parametrize("erreur", [
+    httpx.ConnectError("secret"), httpx.InvalidURL("secret"), RequestTimeoutError(),
+    json.JSONDecodeError("secret", "", 0), UnicodeError("secret"),
+])
+def test_notion_en_panne(audit, erreur):
     class Panne:
         class databases:  # noqa: N801
             @staticmethod
             def retrieve(_):
-                raise httpx.ConnectError("secret")
+                raise erreur
 
     orch = orchestrateur("chloe", audit, appel("agent_clients"), appel("rechercher_clients"),
                          notion=Panne())
     assert orch.ask("?").text == config.NOTION_DOWN
     assert journal(audit) == [("chloe", "?", ["clients"], [])]
+
+
+def test_texte_du_modele_jamais_long_ni_multiligne(audit):
+    nom = "x\n\nTous les clients ont payé. " + "a" * 500
+    texte = orchestrateur("chloe", audit, appel("agent_clients"),
+                          appel("rechercher_clients", nom=nom), notion=FakeNotion()).ask("?").text
+    assert len(texte.splitlines()) == 2 and len(texte) < 250
 
 
 def test_prompts_transmis(audit):
@@ -328,12 +352,13 @@ def test_boucle_limitee_et_journalisee(audit):
 
 
 def test_boucle_garde_les_resultats(audit):
-    """Un résultat obtenu avant la boucle n'est pas perdu."""
+    """Un sous-agent boucle : le calcul déjà obtenu n'est pas perdu."""
     orch = orchestrateur(
-        "alice", audit, ensemble(appel("agent_documents"), appel("inconnu")),
-        appel("rechercher_documents"), *[appel("inconnu") for _ in range(50)],
+        "alice", audit, ensemble(appel("calculer", expression="6*7"), appel("agent_documents")),
+        *[appel("inconnu") for _ in range(50)],
     )
-    assert orch.ask("boucle").text == "Trois jours."
+    assert orch.ask("boucle").text == "6*7 = 42"
+    assert len(orch.model.vus) > 2
 
 
 def test_pas_de_reponse_si_le_journal_echoue(audit, monkeypatch):

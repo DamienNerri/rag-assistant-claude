@@ -355,7 +355,8 @@ def test_safe_eval_computes(expression, attendu):
 @pytest.mark.parametrize("expression", [
     "__import__('os').system('ls')", "2 ** 9", "9 // 2", "9 % 2", "+1", "True", "'a' * 3", "x",
     "[1]", "1j", "1 if 1 else 2", "1, 5", "", "1 / 0", "1e999", "1e308 * 10", "(" * 150,
-    "-" * 190 + "1" + "0" * 50, "\0",
+    "-" * 190 + "1" + "0" * 50, "\0", None, 5, b"1", "0x10", "1_000", "1 # texte", "(1\n+ 1)",
+    "1e5", "9" * 201,
 ])
 def test_safe_eval_refuses_code(expression):
     with pytest.raises(ValueError, match="Expression refusée"):

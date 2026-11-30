@@ -6,10 +6,13 @@ et aucun outil ne prend l'utilisateur en argument.
 """
 
 import ast
+import json
 import math
 import operator
+import re
 import time
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Annotated, Any
 
 import httpx
@@ -34,7 +37,11 @@ OPERATIONS = {
     ast.Div: operator.truediv,
 }
 EXPRESSION_MAX = 200
+# Ni lettre, ni commentaire, ni retour à la ligne : l'expression affichée n'est jamais du texte.
+EXPRESSION_REFUSEE = "Expression refusée : nombres, + - * / et parenthèses seulement."
+EXPRESSION = re.compile(r"[0-9. ()+\-*/]+")
 JOURS = 7
+CRITERE_MAX = 100
 
 # Annoncés au modèle avec leur type, mais jamais refusés par Pydantic : avec return_direct,
 # une erreur de validation finirait la question sans nouvel essai. Le code convertit.
@@ -43,13 +50,23 @@ Entier = Annotated[Any, WithJsonSchema({"type": "integer"})]
 
 
 def _critere(valeur) -> str:
-    """Texte d'un critère : un booléen devient Oui ou Non, « null » ou None devient vide."""
-    if isinstance(valeur, bool):
-        return "Oui" if valeur else "Non"
+    """Texte court, sur une ligne ; None, « null », un objet ou un booléen comptent comme vide."""
     if isinstance(valeur, list):
-        valeur = ", ".join(str(v) for v in valeur)
-    texte = "" if valeur is None else str(valeur).strip()
-    return "" if texte.casefold() in ("null", "none") else texte
+        valeur = valeur[0] if len(valeur) == 1 else None
+    if isinstance(valeur, str | int | float) and not isinstance(valeur, bool):
+        texte = " ".join(str(valeur).split())[:CRITERE_MAX]
+        return "" if texte.casefold() in ("null", "none") else texte
+    return ""
+
+
+def _oui_non(valeur) -> str:
+    """Critère Oui/Non : un modèle peut aussi envoyer un booléen, ou « true » et « false »."""
+    if isinstance(valeur, list) and len(valeur) == 1:
+        valeur = valeur[0]
+    if isinstance(valeur, bool):
+        valeur = str(valeur)
+    texte = _critere(valeur)
+    return {"true": "Oui", "false": "Non"}.get(texte.casefold(), texte)
 
 
 def _calculer(noeud):
@@ -65,13 +82,14 @@ def _calculer(noeud):
 def safe_eval(expression: str) -> int | float:
     """Nombres, + - * /, parenthèses et signe moins ; tout le reste lève ValueError."""
     try:
-        if not isinstance(expression, str) or len(expression) > EXPRESSION_MAX:
+        if (not isinstance(expression, str) or len(expression) > EXPRESSION_MAX
+                or not EXPRESSION.fullmatch(expression)):
             raise ValueError
         resultat = _calculer(ast.parse(expression.strip(), mode="eval").body)
         if not math.isfinite(resultat):
             raise ValueError
     except (ValueError, SyntaxError, ArithmeticError, RecursionError, MemoryError):
-        raise ValueError(f"Expression refusée : {str(expression)[:50]!r}") from None
+        raise ValueError(EXPRESSION_REFUSEE) from None
     return resultat
 
 
@@ -84,6 +102,7 @@ class Trace:
     sources: list[str] = field(default_factory=list)
     # Résultats d'outils, par agent (ou « calculer ») : la réponse vient d'eux seuls.
     resultats: dict[str, list[str]] = field(default_factory=dict)
+    verrou: Lock = field(default_factory=Lock, repr=False)
 
     def ajouter(self, nom: str, texte: str) -> None:
         self.resultats.setdefault(nom, []).append(texte)
@@ -98,7 +117,8 @@ class Trace:
         return next(iter(textes), config.NOT_FOUND)
 
     def ajouter_sources(self, sources) -> None:
-        self.sources = list(dict.fromkeys([*self.sources, *sources]))
+        with self.verrou:  # les agents peuvent tourner dans des threads différents
+            self.sources = list(dict.fromkeys([*self.sources, *sources]))
 
 
 def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
@@ -127,13 +147,15 @@ def clients_agent(model, trace: Trace, notion_client=None):
         nom : nom exact du client. statut : statut exact du client.
         licence_payee : « Oui » ou « Non » (« Non » pour les impayés).
         """
-        nom, statut, licence_payee = _critere(nom), _critere(statut), _critere(licence_payee)
+        nom, statut, licence_payee = _critere(nom), _critere(statut), _oui_non(licence_payee)
         try:
             texte = search_clients(nom, statut, licence_payee, client=notion_client)
+        # Avant ValueError : leur texte technique ne doit pas être affiché.
+        except (NotionClientErrorBase, httpx.HTTPError, httpx.InvalidURL,
+                json.JSONDecodeError, UnicodeError):
+            return config.NOTION_DOWN
         except ValueError as erreur:
             return str(erreur)
-        except (NotionClientErrorBase, httpx.HTTPError):
-            return config.NOTION_DOWN
         trace.ajouter_sources([config.SOURCE_CLIENTS])
         # Affichés : un petit modèle ajoute parfois un critère qui n'est pas dans la question.
         criteres = {"nom": nom, "statut": statut, "licence payée": licence_payee}
