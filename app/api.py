@@ -5,25 +5,38 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from pydantic import BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, StringConstraints
 
 from app import config
-from app.access import UnknownUserError, User, get_user
+from app.access import UnknownUserError, User, get_user, peut_utiliser
 from app.agents import Orchestrator
 from app.audit import AuditLog
 from app.auth import (
     InvalidTokenError,
     MissingSecretError,
     check_password,
+    compte_actif,
     create_token,
+    hachage_factice,
     read_token,
+    secret,
 )
 from app.models import get_chat_model
-from app.rag import RagEngine
+from app.rag import Answer, RagEngine
 
 oauth2 = OAuth2PasswordBearer(tokenUrl="token")
+
+
+def _lisible(texte: str) -> str:
+    """Refuse ce que le journal ou le moteur ne peuvent pas traiter, et les questions vides."""
+    if "\x00" in texte or any(0xD800 <= ord(c) <= 0xDFFF for c in texte):
+        raise ValueError("caractère interdit")
+    if sum(c.isprintable() and not c.isspace() for c in texte) < config.QUESTION_MIN_CHARS:
+        raise ValueError("question trop courte")
+    return texte
 
 
 class Question(BaseModel):
@@ -31,7 +44,7 @@ class Question(BaseModel):
         strip_whitespace=True,
         min_length=config.QUESTION_MIN_CHARS,
         max_length=config.QUESTION_MAX_CHARS,
-    )]
+    ), AfterValidator(_lisible)]
 
 
 class Reponse(BaseModel):
@@ -48,7 +61,10 @@ def _non_autorise(detail: str) -> HTTPException:
 def utilisateur(jeton: Annotated[str, Depends(oauth2)]) -> User:
     """L'utilisateur du jeton ; 401 si le jeton est invalide ou l'utilisateur supprimé."""
     try:
-        return get_user(read_token(jeton))
+        login = read_token(jeton)
+        if not compte_actif(login):
+            raise InvalidTokenError("Compte retiré")
+        return get_user(login)
     except (InvalidTokenError, UnknownUserError):
         raise _non_autorise("Jeton invalide ou expiré") from None
 
@@ -64,6 +80,7 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
         app.state.engine = engine or RagEngine()
         app.state.audit = audit or AuditLog()
         app.state.model = model or get_chat_model()
+        hachage_factice()  # calculé ici : sinon le premier login inconnu répondrait plus lentement
         yield
 
     app = FastAPI(title="Assistant RAG", lifespan=lifespan)
@@ -75,14 +92,22 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
             {"detail": "Authentification non configurée"}, status.HTTP_503_SERVICE_UNAVAILABLE
         )
 
+    @app.exception_handler(RequestValidationError)
+    def _invalide(request: Request, erreur: RequestValidationError) -> JSONResponse:
+        # Sans « input » : ni l'entrée (mot de passe, 5 Mo de texte) ni ses attributs internes.
+        erreurs = [{cle: e[cle] for cle in ("loc", "msg", "type")} for e in erreur.errors()]
+        return JSONResponse({"detail": erreurs}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+    # async : répond même si toutes les files de questions sont occupées.
     @app.get("/health")
-    def health() -> dict[str, str]:
+    async def health() -> dict[str, str]:
         return {"status": "ok", "vector_store": config.VECTOR_STORE}
 
     @app.post("/token")
     def token(
         formulaire: Annotated[OAuth2PasswordRequestForm, Depends()], response: Response
     ) -> dict[str, str]:
+        secret()  # avant le mot de passe : sinon 401 ou 503 dirait s'il est bon
         if not check_password(formulaire.username, formulaire.password):
             raise _non_autorise("Identifiant ou mot de passe incorrect")
         response.headers["Cache-Control"] = "no-store"
@@ -96,14 +121,18 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
     def ask(demande: Question, user: Utilisateur, request: Request) -> Reponse:
         """Le RAG seul. Journalisé même en cas d'échec."""
         debut = time.perf_counter()
+        # Même règle d'agent que /chat.
+        agents = ["documents"] if peut_utiliser(user, "documents") else []
         sources = []
         try:
-            reponse = request.app.state.engine.ask(demande.question, user)
+            reponse = Answer(config.NOT_FOUND)
+            if agents:
+                reponse = request.app.state.engine.ask(demande.question, user)
             sources = reponse.sources
         finally:
             duree_ms = (time.perf_counter() - debut) * 1000
             request.app.state.audit.record(
-                user.login, demande.question, ["documents"], sources, duree_ms
+                user.login, demande.question, agents, sources, duree_ms
             )
         return Reponse(answer=reponse.text, sources=reponse.sources)
 

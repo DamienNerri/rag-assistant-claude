@@ -1,7 +1,9 @@
 """API, avec un faux moteur et un faux modèle : ni Ollama, ni Qdrant, ni Notion."""
 
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jwt
@@ -43,8 +45,9 @@ def moteur():
 
 
 @pytest.fixture
-def audit():
-    return AuditLog()
+def audit(tmp_path):
+    """Base distincte de AUDIT_DB_URL : un journal non injecté se verrait."""
+    return AuditLog(f"sqlite:///{tmp_path / 'injecte.db'}")
 
 
 @pytest.fixture
@@ -157,11 +160,83 @@ def test_jeton_refuse(client, audit, moteur, methode, chemin, mauvais):
 
 
 @pytest.mark.parametrize("chemin", ["/ask", "/chat"])
-@pytest.mark.parametrize("question", ["", "ab", "  a  ", "x" * 2001, None, 3, ["abc"]])
+@pytest.mark.parametrize("question", [
+    "", "x" * (config.QUESTION_MIN_CHARS - 1), "  a  ", "x" * (config.QUESTION_MAX_CHARS + 1),
+    None, 3, ["abc"], "\u200b" * 50, "abc\x00", "abc\ud800",
+])
 def test_question_invalide(client, audit, moteur, chemin, question):
-    reponse = client.post(chemin, headers=connecter(client, "alice"), json={"question": question})
+    entetes = {**connecter(client, "alice"), "Content-Type": "application/json"}
+    corps = json.dumps({"question": question})  # garde les substituts isolés
+    reponse = client.post(chemin, headers=entetes, content=corps)
     assert reponse.status_code == 422
+    assert set(reponse.json()["detail"][0]) == {"loc", "msg", "type"}
     assert moteur.appels == [] and journal(audit) == []
+
+
+@pytest.mark.parametrize("corps", ['{"question": NaN}', '{"question": Infinity}'])
+def test_corps_non_serialisable_422(client, corps):
+    entetes = {**connecter(client, "alice"), "Content-Type": "application/json"}
+    assert client.post("/ask", headers=entetes, content=corps).status_code == 422
+
+
+@pytest.mark.parametrize("envoi", [
+    {"json": {"username": "alice", "password": "motdepasse-secret"}},
+    {"data": {"password": "motdepasse-secret"}},
+    {"data": {"username": "a", "password": "motdepasse-secret", "grant_type": "faux"}},
+    {"files": {"username": "a", "password": ("f", b"motdepasse-secret")}},
+])
+def test_422_ne_montre_jamais_le_mot_de_passe(client, envoi):
+    reponse = client.post("/token", **envoi)
+    assert reponse.status_code == 422
+    assert "motdepasse-secret" not in reponse.text and "_max_size" not in reponse.text
+
+
+def test_compte_retire_jeton_refuse(client, monkeypatch, tmp_path):
+    entetes = connecter(client, "alice")
+    fichier = tmp_path / "comptes.json"
+    fichier.write_text('{"alice": "", "david": "x"}', encoding="utf-8")
+    monkeypatch.setattr(config, "ACCOUNTS_FILE", str(fichier))
+    assert client.get("/me", headers=entetes).status_code == 401
+
+
+def test_ask_suit_la_regle_d_agent(client, moteur, audit, monkeypatch):
+    monkeypatch.setattr(api, "peut_utiliser", lambda user, agent: False)
+    reponse = client.post("/ask", headers=connecter(client, "alice"), json={"question": "Salaire"})
+    assert reponse.json() == {"answer": config.NOT_FOUND, "sources": []}
+    assert moteur.appels == []
+    assert journal(audit)[0][:4] == ("alice", "Salaire", [], [])
+
+
+def test_chat_en_panne_journalise_sans_detail(moteur, audit):
+    app = api.create_app(moteur, audit, modele(appel("agent_documents"),
+                                               appel("rechercher_documents")), FakeNotion())
+    with TestClient(app, raise_server_exceptions=False) as client:
+        reponse = client.post(
+            "/chat", headers=connecter(client, "alice"), json={"question": "panne"}
+        )
+    assert reponse.status_code == 500 and "secrète" not in reponse.text
+    assert journal(audit)[0][:3] == ("alice", "panne", ["documents"])
+
+
+def test_sante_repond_pendant_les_questions(audit):
+    class Lent:
+        def ask(self, question, user):
+            depart.wait(5)
+            return Answer("ok")
+
+    depart = threading.Event()
+    app = api.create_app(Lent(), audit, modele(), FakeNotion())
+    with TestClient(app) as client:
+        entetes = connecter(client, "alice")
+        with ThreadPoolExecutor(45) as pool:
+            for _ in range(45):
+                pool.submit(client.post, "/ask", headers=entetes, json={"question": "lente"})
+            time.sleep(0.3)
+            debut = time.perf_counter()
+            assert client.get("/health").status_code == 200
+            duree = time.perf_counter() - debut
+            depart.set()
+    assert duree < 1
 
 
 def test_secret_obligatoire(client, monkeypatch):
@@ -170,6 +245,7 @@ def test_secret_obligatoire(client, monkeypatch):
     for reponse in (
         client.get("/me", headers=entetes),
         client.post("/token", data={"username": "alice", "password": "alice-demo-2026"}),
+        client.post("/token", data={"username": "alice", "password": "faux"}),
     ):
         assert reponse.status_code == 503
         assert reponse.json() == {"detail": "Authentification non configurée"}

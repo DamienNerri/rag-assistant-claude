@@ -1,6 +1,8 @@
 """Mots de passe et jetons, sans réseau. Le secret est posé par les tests."""
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -58,19 +60,48 @@ def test_compte_inconnu_verifie_quand_meme_un_hachage(monkeypatch):
     monkeypatch.setattr(auth, "_hacheur", type("H", (), {
         "verify": lambda self, *a: vus.append(a[1]) or True, "hash": lambda self, t: "factice",
     })())
-    auth._hachage_factice.cache_clear()
+    auth.hachage_factice.cache_clear()
     try:
         assert check_password("intrus", "x") is False
         assert vus == ["factice"]
     finally:
-        auth._hachage_factice.cache_clear()
+        auth.hachage_factice.cache_clear()
 
 
-def test_hachage_illisible_refuse(monkeypatch, tmp_path):
+@pytest.mark.parametrize("hachage", ['"alice-demo-2026"', '""', "null"])
+def test_hachage_vide_ou_illisible_refuse(monkeypatch, tmp_path, hachage):
+    """Même si le mot de passe est celui du hachage factice."""
     fichier = tmp_path / "comptes.json"
-    fichier.write_text('{"alice": "alice-demo-2026"}', encoding="utf-8")
+    fichier.write_text(f'{{"alice": {hachage}}}', encoding="utf-8")
     monkeypatch.setattr(config, "ACCOUNTS_FILE", str(fichier))
-    assert check_password("alice", "alice-demo-2026") is False
+    monkeypatch.setattr(auth, "hachage_factice", lambda: factice)
+    factice = auth.hacher("connu")
+    for mot_de_passe in ("alice-demo-2026", "compte inexistant", "connu", ""):
+        assert check_password("alice", mot_de_passe) is False
+
+
+def test_hachage_factice_imprevisible():
+    premier = auth.hachage_factice()
+    auth.hachage_factice.cache_clear()
+    assert auth.hachage_factice() != premier
+
+
+def test_verifications_plafonnees(monkeypatch):
+    en_cours, pic = [], []
+
+    class Lent:
+        def verify(self, *a):
+            en_cours.append(1)
+            pic.append(len(en_cours))
+            time.sleep(0.02)
+            en_cours.pop()
+            return False
+
+    monkeypatch.setattr(auth, "hachage_factice", lambda: "x")
+    monkeypatch.setattr(auth, "_hacheur", Lent())
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(lambda _: check_password("intrus", "x"), range(24)))
+    assert 1 < max(pic) <= 4
 
 
 def test_creer_comptes(monkeypatch, tmp_path):
@@ -90,7 +121,7 @@ def test_jeton_aller_retour():
 
 @pytest.mark.parametrize("mauvais", [
     lambda: jeton(secret="un-autre-secret-" + "y" * 32, sub="david", exp=dans(5)),
-    lambda: jeton(sub="david", exp=dans(-1)),
+    lambda: jeton(sub="david", exp=dans(-1 / 60)),
     lambda: jeton(sub="david"),
     lambda: jeton(exp=dans(5)),
     lambda: jeton(sub=3, exp=dans(5)),

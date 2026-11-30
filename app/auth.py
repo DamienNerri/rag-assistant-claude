@@ -5,9 +5,11 @@ client. En production, le jeton viendrait du SSO du client et l'API ne ferait qu
 """
 
 import json
+import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from threading import BoundedSemaphore
 
 import jwt
 from pwdlib import PasswordHash
@@ -20,6 +22,8 @@ ALGORITHME = "HS256"
 SECRET_MIN_OCTETS = 32  # RFC 7518 : un secret HS256 fait au moins 256 bits
 
 _hacheur = PasswordHash((Argon2Hasher(),))
+# Une vérification Argon2 prend 64 Mo : sans plafond, quelques clients épuisent la mémoire.
+_verifications = BoundedSemaphore(4)
 
 
 class InvalidTokenError(Exception):
@@ -35,8 +39,9 @@ def hacher(mot_de_passe: str) -> str:
 
 
 @lru_cache(maxsize=1)
-def _hachage_factice() -> str:
-    return hacher("compte inexistant")
+def hachage_factice() -> str:
+    """Hachage d'un secret jeté : sert à vérifier « quelque chose » pour un compte inconnu."""
+    return hacher(secrets.token_urlsafe(32))
 
 
 def _comptes() -> dict[str, str]:
@@ -48,13 +53,20 @@ def check_password(login: str, password: str) -> bool:
     """Vrai si le mot de passe est le bon. Même durée que le compte existe ou non."""
     attendu = _comptes().get(login)
     try:
-        correct = _hacheur.verify(password, attendu or _hachage_factice())
+        with _verifications:
+            correct = _hacheur.verify(password, attendu or hachage_factice())
     except (PwdlibError, UnicodeError):
         return False
-    return correct and attendu is not None
+    return correct and bool(attendu)  # un hachage vide (compte désactivé) n'ouvre rien
 
 
-def _secret() -> str:
+def compte_actif(login: str) -> bool:
+    """Faux dès que le compte est retiré de ACCOUNTS_FILE, même si son jeton court encore."""
+    return bool(_comptes().get(login))
+
+
+def secret() -> str:
+    """JWT_SECRET, ou MissingSecretError."""
     if len(config.JWT_SECRET.encode()) < SECRET_MIN_OCTETS:
         raise MissingSecretError(
             f"JWT_SECRET manque ou fait moins de {SECRET_MIN_OCTETS} octets."
@@ -64,7 +76,7 @@ def _secret() -> str:
 
 def create_token(login: str) -> str:
     expiration = datetime.now(UTC) + timedelta(minutes=config.TOKEN_MINUTES)
-    return jwt.encode({"sub": login, "exp": expiration}, _secret(), algorithm=ALGORITHME)
+    return jwt.encode({"sub": login, "exp": expiration}, secret(), algorithm=ALGORITHME)
 
 
 def read_token(token: str) -> str:
@@ -73,7 +85,7 @@ def read_token(token: str) -> str:
         # L'algorithme est imposé : « none » ou un autre algorithme annoncé par le jeton
         # ne doit jamais être cru.
         contenu = jwt.decode(
-            token, _secret(), algorithms=[ALGORITHME], options={"require": ["sub", "exp"]}
+            token, secret(), algorithms=[ALGORITHME], options={"require": ["sub", "exp"]}
         )
     except (jwt.PyJWTError, ValueError) as erreur:
         raise InvalidTokenError("Jeton invalide ou expiré") from erreur
