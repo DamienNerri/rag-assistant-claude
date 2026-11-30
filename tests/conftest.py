@@ -1,16 +1,35 @@
 """Fixtures communes : faux modèles et Qdrant en mémoire (ni Ollama ni Docker)."""
 
+import shutil
+
 import pytest
 from llama_index.core import Settings
 from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.llms import MockLLM
 from qdrant_client import QdrantClient
 
-from app import config, ingest
+from app import config, ingest, loaders
 from app.access import get_user
 from app.loaders import make_document
 from app.rag import RagEngine
 from app.vector_stores import QdrantBackend
+
+TESSERACT = shutil.which("tesseract") is not None
+
+
+def pytest_collection_modifyitems(items):
+    """Saute les tests marqués needs_ocr si Tesseract est absent (c'est le cas en CI)."""
+    if not TESSERACT:
+        for item in items:
+            if item.get_closest_marker("needs_ocr"):
+                item.add_marker(pytest.mark.skip(reason="Tesseract absent"))
+
+
+@pytest.fixture(autouse=True)
+def _sans_ocr(monkeypatch):
+    """Sans Tesseract, l'OCR est coupé : une page scannée est simplement ignorée."""
+    if not TESSERACT:
+        monkeypatch.setattr(loaders, "ocr_page", lambda path, page: "")
 
 
 @pytest.fixture

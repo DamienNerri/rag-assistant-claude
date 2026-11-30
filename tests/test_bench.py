@@ -246,7 +246,7 @@ def test_candidats_sans_modele_cloud():
 
 
 # --- Questions ---------------------------------------------------------------
-def test_questions_valides_et_filtrees(tmp_path):
+def test_questions_valides_et_filtrees(tmp_path, monkeypatch):
     questions = json.loads((run.RACINE / "questions.json").read_text(encoding="utf-8"))
     assert len(questions) >= 15
     assert any(q["source"] is None for q in questions)
@@ -257,6 +257,7 @@ def test_questions_valides_et_filtrees(tmp_path):
         assert (q["source"] is None) == (q["section"] is None)
     (tmp_path / "exemple_guide_interne.md").write_text("x", encoding="utf-8")
     (tmp_path / "charte_informatique.pdf").write_bytes(b"x")
+    monkeypatch.delitem(mesures.LOADERS, ".pdf")  # un format que l'application ne lirait pas
     gardees, ignorees = mesures.garder_questions(questions, tmp_path)
 
     assert {q["source"] for q in gardees} == {"exemple_guide_interne.md", None}

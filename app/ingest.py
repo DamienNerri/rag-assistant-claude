@@ -74,12 +74,14 @@ def build_index(reindex: bool = False, backend=None, embed_model=None):
     if backend.exists() and not reindex:
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 
-    backend.reset()
+    # Lire et découper avant de vider : un fichier illisible ne coûte pas l'index
+    # (une panne du modèle d'embeddings, si : les vecteurs sont calculés après).
     documents = load_all()
+    nodes = split(documents)
+    backend.reset()
     if not documents:
         print(f"Aucun document à indexer dans {config.DOCUMENTS_DIR}")
         return None
-    nodes = split(documents)
     storage_context = StorageContext.from_defaults(vector_store=backend.store())
     index = VectorStoreIndex(nodes, storage_context=storage_context, embed_model=embed_model)
     print(f"{len(nodes)} chunks indexés depuis {len(documents)} documents, pages ou lignes")

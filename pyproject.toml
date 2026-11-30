@@ -10,3 +10,4 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # pytest-asyncio arrive avec la stack : on fixe sa portée pour éviter un avertissement
 asyncio_default_fixture_loop_scope = "function"
+markers = ["needs_ocr: test sauté si tesseract est absent"]

@@ -2,6 +2,7 @@
 
 import shutil
 from pathlib import Path
+from zipfile import BadZipFile
 
 import pytest
 from llama_index.core import Settings, StorageContext, VectorStoreIndex
@@ -125,6 +126,48 @@ def test_build_index_without_documents_returns_none(
 
     embed = mock_models.embed_model
     assert build_index(reindex=True, backend=memory_backend, embed_model=embed) is None
+
+
+def test_unreadable_file_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple
+):
+    embed = mock_models.embed_model
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    (dossier_exemple / "casse.docx").write_bytes(b"pas un document Word")
+
+    with pytest.raises(BadZipFile):
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+
+
+def test_failed_split_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, monkeypatch
+):
+    embed = mock_models.embed_model
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+
+    def echec(documents):
+        raise ValueError("découpage impossible")
+
+    monkeypatch.setattr("app.ingest.split", echec)
+    with pytest.raises(ValueError, match="découpage"):
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+
+
+def test_reindex_forgets_deleted_files(mock_models, memory_backend, dossier_exemple):
+    """Un document supprimé ne doit plus être interrogeable, même si c'était le dernier."""
+    embed = mock_models.embed_model
+    (dossier_exemple / "b.txt").write_text("Autre texte.", encoding="utf-8")
+    for nom, attendu in ((None, 6), ("b.txt", 5)):
+        if nom:
+            (dossier_exemple / nom).unlink()
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+        assert _nb_points(memory_backend) == attendu
+
+    (dossier_exemple / EXEMPLE.name).unlink()
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert not memory_backend.exists()
 
 
 def test_stable_ids_overwrite_points_without_reset(mock_models, memory_backend):
