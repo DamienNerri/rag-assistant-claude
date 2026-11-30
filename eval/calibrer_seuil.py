@@ -1,0 +1,150 @@
+"""Calibrage du seuil de similarité : python -m eval.calibrer_seuil
+
+Pour chaque question de référence, mesure le meilleur score (recherche sans seuil, en tant
+que david), compare les questions avec et sans réponse, et propose un seuil. Lit l'index
+existant sans jamais le recréer, et n'appelle pas le LLM. Si le modèle d'embeddings change,
+réindexer puis relancer : les scores de deux modèles ne sont pas comparables. Vérifier la
+source entre crochets : un document non indexé fausse le score de sa question.
+
+L'image Docker ne contient pas questions.json (la CI refuse tout .json) : le monter avec
+docker compose run --rm -v ./eval/questions.json:/app/eval/questions.json:ro api \\
+    python -m eval.calibrer_seuil
+"""
+
+import json
+import math
+import sys
+from dataclasses import dataclass
+from decimal import ROUND_FLOOR, Decimal
+from pathlib import Path
+
+from app import config
+
+QUESTIONS = Path(__file__).resolve().parent / "questions.json"
+# Réponse de référence des questions auxquelles aucun document ne répond
+SANS_REPONSE = "Le document ne contient pas cette information."
+AUCUN = "aucun extrait"
+UTILISATEUR = "david"  # seul à voir tous les niveaux : on mesure toute la base
+
+
+@dataclass(frozen=True)
+class Mesure:
+    question: str
+    a_reponse: bool
+    score: float
+    source: str
+
+
+@dataclass(frozen=True)
+class Proposition:
+    seuil: float
+    plus_faible_avec: float
+    plus_fort_sans: float
+
+    @property
+    def chevauchement(self) -> bool:
+        return self.plus_faible_avec <= self.plus_fort_sans
+
+
+def lire_questions(chemin: Path = QUESTIONS) -> list[dict]:
+    return json.loads(chemin.read_text(encoding="utf-8"))
+
+
+def _tronquer(valeur: float | Decimal, decimales: int) -> float:
+    """Arrondi vers le bas : un seuil arrondi vers le haut écarterait une bonne réponse."""
+    # Decimal : en flottant, 0.57 * 100 vaut 56,99… et donnerait 0,56.
+    pas = Decimal(1).scaleb(-decimales)
+    return float(Decimal(str(valeur)).quantize(pas, rounding=ROUND_FLOOR))
+
+
+def proposer_seuil(avec: list[float], sans: list[float]) -> Proposition:
+    """Seuil entre le plus faible score « avec réponse » et le plus fort « sans réponse ».
+
+    En cas de chevauchement, aucun seuil ne sépare les groupes : on reste juste sous le plus
+    faible score « avec réponse ». Trop bas, le LLM reçoit un extrait inutile et dit qu'il
+    ne trouve pas ; trop haut, une bonne réponse est perdue.
+    """
+    if not avec or not sans:
+        raise ValueError("il faut au moins une question avec réponse et une sans réponse")
+    if not all(math.isfinite(score) for score in (*avec, *sans)):
+        raise ValueError("score invalide : l'index contient sans doute un vecteur nul")
+    faible, fort = min(avec), max(sans)
+    if faible <= fort:
+        return Proposition(_tronquer(faible, 2), faible, fort)
+    # Decimal : en flottant, (0.6 + 0.3) / 2 vaut 0,4499… et donnerait 0,44.
+    milieu = (Decimal(str(faible)) + Decimal(str(fort))) / 2
+    for decimales in (2, 4, 6):
+        seuil = _tronquer(milieu, decimales)
+        if seuil > fort:
+            return Proposition(seuil, faible, fort)
+    # Écart infime : le seuil garde les scores égaux à lui-même.
+    return Proposition(faible, faible, fort)
+
+
+def mesurer(index, questions: list[dict], user) -> list[Mesure]:
+    """Meilleur score de chaque question, avec le filtre de droits mais sans seuil."""
+    from app.rag import access_filter, format_source
+
+    retriever = index.as_retriever(similarity_top_k=1, filters=access_filter(user))
+    mesures = []
+    for q in questions:
+        noeuds = retriever.retrieve(q["question"])
+        score, source = 0.0, AUCUN
+        if noeuds:
+            score, source = noeuds[0].score, format_source(noeuds[0].node.metadata)
+        mesures.append(Mesure(q["question"], q["reference"] != SANS_REPONSE, score, source))
+    return mesures
+
+
+def rapport(mesures: list[Mesure]) -> str:
+    """Les deux groupes, du plus faible au plus fort score, puis la proposition."""
+    groupes = {True: [], False: []}
+    for m in sorted(mesures, key=lambda m: m.score):
+        groupes[m.a_reponse].append(m)
+    # Avant l'affichage : un score invalide y serait une erreur illisible.
+    p = proposer_seuil(*([m.score for m in groupes[g]] for g in (True, False)))
+    lignes = []
+    for a_reponse, titre in ((True, "Avec réponse"), (False, "Sans réponse")):
+        lignes.append(f"{titre} ({len(groupes[a_reponse])})")
+        lignes += [
+            f"  {_tronquer(m.score, 4):.4f}  {m.question}  [{m.source}]"
+            for m in groupes[a_reponse]
+        ]
+        lignes.append("")
+    lignes.append(f"Plus faible score avec réponse : {_tronquer(p.plus_faible_avec, 4):.4f}")
+    lignes.append(f"Plus fort score sans réponse   : {_tronquer(p.plus_fort_sans, 4):.4f}")
+    if p.chevauchement:
+        lignes.append(
+            "ATTENTION : chevauchement, aucun seuil ne sépare les deux groupes. Le seuil proposé "
+            "garde toutes les questions avec réponse ; le LLM devra dire qu'il ne trouve pas."
+        )
+    lignes.append(f"Seuil actuel  : SIMILARITY_CUTOFF={config.SIMILARITY_CUTOFF:g}")
+    lignes.append(f"Seuil proposé : SIMILARITY_CUTOFF={p.seuil}  ({config.EMBED_MODEL})")
+    return "\n".join(lignes)
+
+
+def main() -> int:
+    from app.access import get_user
+    from app.ingest import build_index
+    from app.vector_stores import get_backend
+
+    backend = get_backend()
+    # Sans index, build_index indexerait tous les documents : une mesure ne modifie rien.
+    if not backend.exists():
+        print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
+        return 1
+    index = build_index(backend=backend)
+    mesures = mesurer(index, lire_questions(), get_user(UTILISATEUR))
+    if any(m.source == AUCUN for m in mesures):
+        # Collection vide : tous les scores vaudraient 0, et le seuil proposé aussi.
+        print(
+            f"L'index {config.COLLECTION_NAME!r} ne renvoie pas d'extrait à chaque question : "
+            f"réindexez, ou vérifiez les niveaux de {UTILISATEUR}."
+        )
+        return 1
+    print(rapport(mesures))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

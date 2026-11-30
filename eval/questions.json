@@ -1,0 +1,17 @@
+[
+  {"question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?", "reference": "Jusqu'à 3 jours de télétravail par semaine, après validation du manager."},
+  {"question": "Quel jour la présence au bureau est-elle obligatoire ?", "reference": "Le mardi est un jour de présence obligatoire au bureau."},
+  {"question": "Quel est le montant de l'indemnité de télétravail ?", "reference": "30 euros par mois, versés avec le salaire."},
+  {"question": "Combien de jours de congés payés et de RTT a un salarié ?", "reference": "25 jours de congés payés et 10 jours de RTT par an."},
+  {"question": "Avec quel délai faut-il poser ses congés ?", "reference": "Au moins 15 jours à l'avance, dans l'outil RH."},
+  {"question": "Quel est le plafond pour un repas d'affaires ?", "reference": "25 euros par personne."},
+  {"question": "Avant quelle date faut-il déclarer ses notes de frais ?", "reference": "Avant le 5 du mois suivant la dépense, dans l'outil Expensia."},
+  {"question": "Dans quel cas peut-on voyager en première classe en train ?", "reference": "Pour les trajets de plus de 4 heures ; sinon c'est en seconde classe."},
+  {"question": "Quel numéro appeler pour une urgence informatique ?", "reference": "La hotline interne au poste 4242, disponible de 8h à 19h."},
+  {"question": "Combien de caractères doit faire un mot de passe ?", "reference": "Au moins 12 caractères, dont une majuscule, un chiffre et un caractère spécial."},
+  {"question": "Quand les locaux sont-ils fermés en fin d'année ?", "reference": "Du 24 décembre au 1er janvier inclus ; réouverture le 2 janvier à 8h30."},
+  {"question": "À quel poste joindre le service paie ?", "reference": "Au poste 4244 (responsable : Léa Fontaine), de 9h à 12h."},
+  {"question": "Quel est le plafond pour une nuit d'hôtel à Paris ?", "reference": "150 euros par nuit, petit-déjeuner inclus."},
+  {"question": "Quelle est la durée de la période d'essai d'un cadre ?", "reference": "4 mois pour les cadres (2 mois pour les non-cadres)."},
+  {"question": "Quelle est la politique de Nordelia sur les voitures de fonction ?", "reference": "Le document ne contient pas cette information."}
+]
