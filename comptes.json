@@ -1,0 +1,6 @@
+{
+  "alice": "$argon2id$v=19$m=65536,t=3,p=4$5je0C386+euLeO1GV2E2SQ$haL4/SViNSaeq53JYhk3THeEEjs+ABMJ5IspmNUVV8E",
+  "bruno": "$argon2id$v=19$m=65536,t=3,p=4$/8cCIMjsspR8mLfK5v/RIA$m8SkTCKqi6NTLy1FR8Z0fhSUkCwUGQaI5pgE3mv0yJA",
+  "chloe": "$argon2id$v=19$m=65536,t=3,p=4$JdQlDulcLOEnEzDfxTq0FA$K0Z/t2MM3mOc/7vVZFldsP1hfV4CzV7IMrZ9FvsdDOU",
+  "david": "$argon2id$v=19$m=65536,t=3,p=4$BrGGJMJg/RlfMAFznP0ZPA$xTq/Z3KONzcAHlD25QE7ON0WzkY2EdH8Tt+MiCLTdzE"
+}
