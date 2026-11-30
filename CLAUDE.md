@@ -9,6 +9,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 ## Arborescence
 
 - `app/` : code de l'application. `app/config.py` contient **tous** les réglages.
+- `main.py` : ligne de commande (`python main.py -u alice -q "…"`).
 - `tests/` : tests pytest (un fichier `test_<module>.py` par module).
 - `documents/` : documents à indexer (seuls les documents fictifs listés dans `.gitignore` sont commités).
 - `data/` : données générées ou bases locales (non commitées).

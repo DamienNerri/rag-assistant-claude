@@ -1,8 +1,12 @@
 import json
 
 import pytest
+from llama_index.core import Settings
+from llama_index.core.embeddings import MockEmbedding
 
-from app import access, config
+from app import access, config, ingest
+from app.loaders import make_document
+from app.rag import RagEngine
 
 
 @pytest.fixture(autouse=True)
@@ -67,3 +71,57 @@ def test_fichier_lu_une_seule_fois(tmp_path, monkeypatch):
     assert access.niveau_sql() == "rh"
     fichier.unlink()  # le fichier n'est plus relu : le cache suffit
     assert access.get_user("eve").role == "Test"
+
+
+def test_search_never_returns_a_forbidden_chunk(engine, alice, david, monkeypatch):
+    """LE test du projet : un chunk interdit n'est jamais renvoyé, donc jamais lu par le LLM."""
+    # Seuil nul et top_k large : seul le filtre de droits peut écarter un chunk.
+    monkeypatch.setattr(config, "SIMILARITY_CUTOFF", 0.0)
+    monkeypatch.setattr(config, "TOP_K", 50)
+
+    for_alice = engine.ask("Quel est le salaire secret ?", alice)
+    assert for_alice.contexts == ["Télétravail : 3 jours."]
+    assert "rh.txt" not in " ".join(for_alice.sources)
+    # MockLLM recopie le prompt reçu : le texte interdit n'y figure pas.
+    assert "Salaire secret" not in for_alice.text
+
+    # Témoin : le chunk existe bien, et un utilisateur habilité le reçoit.
+    for_david = engine.ask("Quel est le salaire secret ?", david)
+    assert "Salaire secret : 99999." in for_david.contexts
+    assert "rh.txt" in " ".join(for_david.sources)
+
+
+class EmbeddingParMot(MockEmbedding):
+    """Le texte secret est le plus proche de la question, qui contient « secret »."""
+
+    def _vecteur(self, texte):
+        return [1.0, 0.0] if "secret" in texte.lower() else [0.8, 0.6]
+
+    def _get_text_embedding(self, text):
+        return self._vecteur(text)
+
+    def _get_query_embedding(self, query):
+        return self._vecteur(query)
+
+
+def test_filter_is_applied_during_the_search(mock_models, memory_backend, alice, monkeypatch):
+    """Avec TOP_K = 1, un filtrage APRÈS la recherche ne laisserait rien à alice."""
+    documents = [
+        make_document("Télétravail : 3 jours.", ("pub",), source="pub.txt", niveau="public"),
+        make_document("Le secret.", ("rh",), source="rh.txt", niveau="rh"),
+    ]
+    monkeypatch.setattr(ingest, "load_all", lambda: documents)
+    Settings.embed_model = EmbeddingParMot(embed_dim=2)
+    monkeypatch.setattr(config, "TOP_K", 1)
+    moteur = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+
+    assert moteur.ask("Quel secret ?", alice).contexts == ["Télétravail : 3 jours."]
+
+
+def test_user_without_level_never_searches(engine, monkeypatch):
+    def interdit(*args, **kwargs):
+        raise AssertionError("aucune recherche ne doit partir sans niveau")
+
+    monkeypatch.setattr(engine.index, "as_query_engine", interdit)
+    personne = access.User("zoe", "Sans droits", ())
+    assert engine.ask("Télétravail ?", personne).text == config.NOT_FOUND
