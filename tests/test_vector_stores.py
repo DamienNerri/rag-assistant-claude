@@ -6,6 +6,7 @@ import psycopg2
 import pytest
 from llama_index.core.schema import TextNode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter
+from llama_index.vector_stores.postgres import PGVectorStore
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
@@ -76,8 +77,9 @@ def test_store(monkeypatch):
     assert store.create_engine_kwargs == {"pool_pre_ping": True}
 
 
-def test_table_du_reglage():
-    assert PgVectorBackend().table_name == "data_documents"
+def test_table_du_reglage(monkeypatch):
+    monkeypatch.setattr(config, "COLLECTION_NAME", "Autre")
+    assert PgVectorBackend().table_name == "data_autre"
 
 
 def test_exists_et_reset_visent_la_table_du_store(sqlite):
@@ -129,16 +131,33 @@ def test_un_niveau_est_un_parametre_jamais_du_sql(piege):
     assert piege in [params[k] for k in params if k.startswith("param_1_")]
 
 
-def test_autres_filtres_inchanges():
-    filtre = MetadataFilter(key="niveau", value="rh", operator=FilterOperator.EQ)
-    assert "'rh'" in str(PgVectorBackend().store()._build_filter_clause(filtre))
+def test_sans_niveau_aucun_niveau_dans_la_requete():
+    where, params = _where([])
+    assert " IN (" in where
+    assert not [k for k in params if k.startswith("param_1_")]
+
+
+@pytest.mark.parametrize("operateur", [
+    FilterOperator.EQ, FilterOperator.NE, FilterOperator.NIN, FilterOperator.ANY,
+    FilterOperator.ALL, FilterOperator.CONTAINS, FilterOperator.TEXT_MATCH,
+])
+def test_autres_filtres_inchanges(operateur):
+    store = PgVectorBackend().store()
+    filtre = MetadataFilter(key="niveau", value=["rh"], operator=operateur)
+    if operateur in (FilterOperator.EQ, FilterOperator.NE, FilterOperator.CONTAINS,
+                     FilterOperator.TEXT_MATCH):
+        filtre.value = "rh"
+    attendu = str(PGVectorStore._build_filter_clause(store, filtre))
+    assert str(store._build_filter_clause(filtre)) == attendu
 
 
 def test_caractere_nul_retire_avant_ecriture():
-    noeud = TextNode(text="a\x00b", metadata={"niveau": "rh"}, embedding=[0.1])
+    metadonnees = {"niveau": "rh", "header_path": "/Ti\x00tre/", "page": 3}
+    noeud = TextNode(text="a\x00b", metadata=metadonnees, embedding=[0.1])
     ligne = PgVectorBackend().store()._node_to_table_row(noeud)
     assert ligne.text == "ab"
-    assert ligne.metadata_["niveau"] == "rh"
+    assert ligne.metadata_["niveau"] == "rh" and ligne.metadata_["page"] == 3
+    assert ligne.metadata_["header_path"] == "/Titre/"
     assert noeud.text == "a\x00b"
 
 

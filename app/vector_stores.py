@@ -52,9 +52,14 @@ def _pg_vector_store():
             return super()._build_filter_clause(filter_)
 
         def _node_to_table_row(self, node):
-            # PostgreSQL refuse le caractère nul, que certains PDF contiennent.
+            # PostgreSQL refuse le caractère nul, que certains fichiers contiennent. Dans les
+            # métadonnées (titre Markdown), il ferait échouer le filtre de toutes les questions.
             ligne = super()._node_to_table_row(node)
             ligne.text = ligne.text.replace("\x00", "")
+            ligne.metadata_ = {
+                cle: valeur.replace("\x00", "") if isinstance(valeur, str) else valeur
+                for cle, valeur in ligne.metadata_.items()
+            }
             return ligne
 
     return StoreCorrige

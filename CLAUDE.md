@@ -48,10 +48,10 @@ docker compose up --build   # puis http://localhost:8000/docs
 docker compose run --rm api python main.py -u alice --reindex -q "Télétravail ?"   # réindexer
 ```
 
-- Réindexer API arrêtée (`docker compose stop api`) : pgvector ajoute les lignes sans les écraser.
+- Réindexer API arrêtée (`docker compose stop api`, puis `start api`) : pgvector ajoute les lignes sans les écraser.
 - Après une modification de `acces.json` ou `comptes.json` : `docker compose up -d --force-recreate api`.
 - Dans `.env`, `DATABASE_URL` doit être un chemin relatif (`sqlite:///data/helpdesk.db`) : il vaut dans le conteneur.
-- PostgreSQL n'est pas publié sur le Mac (5432 est souvent pris) : `VECTOR_STORE=pgvector` ne sert que dans l'API.
+- PostgreSQL n'est pas publié sur le Mac (5432 est souvent pris) : `VECTOR_STORE=pgvector` ne fonctionne que dans les conteneurs ; sur le Mac, garder `qdrant`.
 - Ports 6333 (Qdrant) et 8000 à libérer avant (`docker stop qdrant`).
 
 Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine) :
