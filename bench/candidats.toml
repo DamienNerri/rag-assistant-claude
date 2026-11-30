@@ -1,0 +1,41 @@
+# Modèles candidats du banc d'essai (docs/journal/2026-11-29-preselection-modeles.md).
+# taille_go : taille indicative sur le disque, utilisée tant que le modèle n'est pas installé.
+# alias : autre nom sous lequel Ollama peut l'avoir installé (« latest » sans tag précis).
+
+[[llm]]
+tag = "qwen3.5:9b"
+taille_go = 6.6
+
+[[llm]]
+tag = "ministral-3:8b"
+taille_go = 6.0
+
+[[llm]]
+tag = "gemma4:e4b"
+taille_go = 9.6
+
+[[llm]]
+tag = "llama3.2:3b"
+taille_go = 2.0
+alias = ["llama3.2:latest"]
+
+[[llm]]
+tag = "mistral:7b"
+taille_go = 4.4
+alias = ["mistral:latest"]
+
+[[embed]]
+tag = "bge-m3"
+taille_go = 1.2
+
+[[embed]]
+tag = "qwen3-embedding:0.6b"
+taille_go = 0.6
+
+[[embed]]
+tag = "embeddinggemma"
+taille_go = 0.6
+
+[[embed]]
+tag = "nomic-embed-text"
+taille_go = 0.3

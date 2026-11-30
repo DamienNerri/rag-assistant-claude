@@ -27,6 +27,19 @@ ruff check .
 pytest -q
 ```
 
+Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine) :
+
+```bash
+python -m bench.run --help
+python -m bench.run --rapide            # modèles installés, peu de questions
+python -m bench.run --llm qwen3.5:9b    # un seul LLM (--embed pour un embedding)
+python -m bench.run --pull              # télécharge les modèles manquants
+python -m bench.run --nettoyer          # propose de supprimer les modèles non retenus
+```
+
+Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
+(suffixe `-2`, `-3`… si un banc du même jour existe déjà).
+
 Pour livrer un ticket : `/ship TKT-<n>` (skill du dépôt, `.claude/skills/ship/SKILL.md`). Elle vérifie,
 fait relire le diff, écrit le journal, ouvre la PR et suit la CI jusqu'au vert, sans jamais merger.
 
