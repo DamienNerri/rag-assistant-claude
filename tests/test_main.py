@@ -5,7 +5,8 @@ import sys
 import pytest
 
 import main
-from app import rag
+from app import agents, rag
+from app.audit import AuditLog
 from app.rag import Answer
 
 
@@ -53,9 +54,28 @@ def test_boucle_interactive(monkeypatch, fin):
     assert FauxMoteur.dernier.questions == [("Une question", "alice")]
 
 
-def test_agent_pas_encore_disponible(capsys, monkeypatch):
-    # app.audit existe depuis TKT-11 (et test_audit l'importe) : on repart sans lui.
-    monkeypatch.delitem(sys.modules, "app.audit", raising=False)
-    assert main.main(["-u", "alice", "--agent", "-q", "x"]) == 1
-    assert "pas encore disponible" in capsys.readouterr().out
-    assert "app.agents" not in sys.modules and "app.audit" not in sys.modules
+class FauxOrchestrateur:
+    tool_names = ["calculer", "agent_documents"]
+
+    def __init__(self, engine, user, audit):
+        assert isinstance(engine, FauxMoteur) and isinstance(audit, AuditLog)
+        self.user = user
+
+    def ask(self, question):
+        return Answer(f"Agent de {self.user.login} : {question}")
+
+
+def test_mode_agent(capsys, monkeypatch):
+    monkeypatch.setattr(agents, "Orchestrator", FauxOrchestrateur)
+    assert main.main(["-u", "alice", "--agent", "-q", "x"]) == 0
+    sortie = capsys.readouterr().out
+    assert "Agents disponibles : calculer, agent_documents\n" in sortie
+    assert "Agent de alice : x" in sortie
+    assert FauxMoteur.dernier.questions == []
+
+
+def test_sans_agent_pas_d_orchestrateur(capsys, monkeypatch):
+    monkeypatch.delitem(sys.modules, "app.agents")
+    assert main.main(["-u", "alice", "-q", "x"]) == 0
+    assert "Agents disponibles" not in capsys.readouterr().out
+    assert "app.agents" not in sys.modules

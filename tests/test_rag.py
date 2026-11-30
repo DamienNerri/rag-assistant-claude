@@ -16,6 +16,7 @@ from llama_index.core.llms import (
 from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
+from app.agents import safe_eval
 from app.ingest import build_index, split
 from app.loaders import TECHNICAL_KEYS, doc_id, load_folder, load_text, make_document
 from app.rag import RagEngine, access_filter, format_source
@@ -341,3 +342,22 @@ def test_overflow_keeps_our_instructions(mock_models, memory_backend, alice, mon
 def test_top_k_is_respected(engine, david, monkeypatch):
     monkeypatch.setattr(config, "TOP_K", 1)
     assert len(engine.ask("Télétravail ?", david).contexts) == 1
+
+
+@pytest.mark.parametrize(
+    ("expression", "attendu"),
+    [("2 + 3 * 4", 14), ("(2 + 3) * -4", -20), ("12000 / 4", 3000), (" 0.5 - 1 ", -0.5)],
+)
+def test_safe_eval_computes(expression, attendu):
+    assert safe_eval(expression) == attendu
+
+
+@pytest.mark.parametrize("expression", [
+    "__import__('os').system('ls')", "2 ** 9", "9 // 2", "9 % 2", "+1", "True", "'a' * 3", "x",
+    "[1]", "1j", "1 if 1 else 2", "1, 5", "", "1 / 0", "1e999", "1e308 * 10", "(" * 150,
+    "-" * 190 + "1" + "0" * 50, "\0", None, 5, b"1", "0x10", "1_000", "1 # texte", "(1\n+ 1)",
+    "1e5", "9" * 201,
+])
+def test_safe_eval_refuses_code(expression):
+    with pytest.raises(ValueError, match="Expression refusée"):
+        safe_eval(expression)
