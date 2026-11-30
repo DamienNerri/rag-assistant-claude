@@ -27,8 +27,16 @@ def get_llm():
     fournisseur = _fournisseur()
     if fournisseur == "ollama":
         from llama_index.llms.ollama import Ollama
+        from ollama import AsyncClient, Client
 
         return Ollama(
+            # Sans redirection : un prompt ne doit jamais être réémis vers un autre hôte.
+            client=Client(
+                host=config.OLLAMA_HOST, timeout=config.REQUEST_TIMEOUT, follow_redirects=False
+            ),
+            async_client=AsyncClient(
+                host=config.OLLAMA_HOST, timeout=config.REQUEST_TIMEOUT, follow_redirects=False
+            ),
             model=config.OLLAMA_MODEL,
             base_url=config.OLLAMA_HOST,
             request_timeout=config.REQUEST_TIMEOUT,
@@ -94,7 +102,7 @@ def get_chat_model():
             num_ctx=config.OLLAMA_NUM_CTX,
             temperature=0,
             reasoning=False,  # coupe la réflexion des modèles qui en ont une
-            client_kwargs={"timeout": config.REQUEST_TIMEOUT},
+            client_kwargs={"timeout": config.REQUEST_TIMEOUT, "follow_redirects": False},
         )
     if fournisseur == "bedrock":
         from langchain_aws import ChatBedrockConverse
@@ -120,5 +128,5 @@ def get_embed_model():
     return OllamaEmbedding(
         model_name=config.EMBED_MODEL,
         base_url=config.OLLAMA_HOST,
-        client_kwargs={"timeout": config.REQUEST_TIMEOUT},
+        client_kwargs={"timeout": config.REQUEST_TIMEOUT, "follow_redirects": False},
     )

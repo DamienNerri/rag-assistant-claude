@@ -1,0 +1,158 @@
+{
+  "date": "2026-11-30",
+  "embedding_rag": "nomic-embed-text",
+  "nb_questions": 9,
+  "horodatage": "2026-11-30T03:47:44",
+  "rapide": false,
+  "materiel": {
+    "puce": "Apple M3",
+    "memoire_octets": 17179869184,
+    "macos": "15.7.8",
+    "ollama": "0.40.16",
+    "memoire_go": 16
+  },
+  "embeddings": [
+    {
+      "tag": "bge-m3",
+      "nom": "bge-m3:latest",
+      "type": "embed",
+      "taille_go": 1.157672605,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0,
+      "indexation_s": 0.9444427499984158,
+      "requete_s": 0.03218509513992883
+    },
+    {
+      "tag": "qwen3-embedding:0.6b",
+      "nom": "qwen3-embedding:0.6b",
+      "type": "embed",
+      "taille_go": 0.639150858,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0,
+      "indexation_s": 0.28458595799747854,
+      "requete_s": 0.03118092857143243
+    },
+    {
+      "tag": "embeddinggemma",
+      "nom": "embeddinggemma:latest",
+      "type": "embed",
+      "taille_go": 0.621875917,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0,
+      "indexation_s": 0.20123637501092162,
+      "requete_s": 0.02077265485838455
+    },
+    {
+      "tag": "nomic-embed-text",
+      "nom": "nomic-embed-text:latest",
+      "type": "embed",
+      "taille_go": 0.27430245,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0,
+      "indexation_s": 0.13231020800594706,
+      "requete_s": 0.012729392854713037
+    }
+  ],
+  "llm": [
+    {
+      "tag": "qwen3.5:9b",
+      "nom": "qwen3.5:9b",
+      "type": "llm",
+      "taille_go": 7.639229431,
+      "chargement_s": 7.617335167,
+      "tokens_s": 19.584607483401843,
+      "memoire_octets": 8066656724,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 2.533374694780731
+    },
+    {
+      "tag": "ministral-3:8b",
+      "nom": "ministral-3:8b",
+      "type": "llm",
+      "taille_go": 6.022236616,
+      "chargement_s": 3.554323,
+      "tokens_s": 14.915342010283831,
+      "memoire_octets": 6223917218,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 2.613671726663597
+    },
+    {
+      "tag": "gemma4:e4b",
+      "nom": "gemma4:e4b",
+      "type": "llm",
+      "taille_go": 9.461576343,
+      "chargement_s": 6.5208105,
+      "tokens_s": 40.04909551871146,
+      "memoire_octets": 9456009720,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 1.1665392131108092
+    },
+    {
+      "tag": "llama3.2:3b",
+      "nom": "llama3.2:latest",
+      "type": "llm",
+      "taille_go": 2.019393189,
+      "chargement_s": 1.542404167,
+      "tokens_s": 33.79650123974016,
+      "memoire_octets": 3039423364,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 0.9121116297820764
+    },
+    {
+      "tag": "mistral:7b",
+      "nom": "mistral:latest",
+      "type": "llm",
+      "taille_go": 4.372824384,
+      "chargement_s": 2.772497209,
+      "tokens_s": 16.43896733366224,
+      "memoire_octets": 5630381260,
+      "outils": 1.0,
+      "rag": 1.0,
+      "sans_reponse": 1.0,
+      "reponse_s": 2.9696890323345237
+    }
+  ],
+  "ignores": [],
+  "questions_ignorees": [
+    {
+      "question": "Quel est le numéro de poste du service paie ?",
+      "raison": "annuaire_et_baremes.xlsx : format pas encore lu par l'application"
+    },
+    {
+      "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+      "raison": "note_service_scannee.pdf : format pas encore lu par l'application"
+    },
+    {
+      "question": "Combien de caractères au minimum pour un mot de passe ?",
+      "raison": "charte_informatique.pdf : format pas encore lu par l'application"
+    },
+    {
+      "question": "À quelle adresse transférer un e-mail suspect ?",
+      "raison": "charte_informatique.pdf : format pas encore lu par l'application"
+    },
+    {
+      "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+      "raison": "procedure_arrivee.docx : format pas encore lu par l'application"
+    },
+    {
+      "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+      "raison": "procedure_arrivee.docx : format pas encore lu par l'application"
+    },
+    {
+      "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+      "raison": "annuaire_et_baremes.xlsx : format pas encore lu par l'application"
+    }
+  ]
+}

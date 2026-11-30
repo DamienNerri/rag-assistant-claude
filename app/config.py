@@ -56,6 +56,8 @@ EMBED_DIM = _int("EMBED_DIM", 1024)
 REQUEST_TIMEOUT = _float("REQUEST_TIMEOUT", 600)
 # Sans limite explicite, LlamaIndex réserve le contexte maximal du modèle (~18 Go).
 OLLAMA_NUM_CTX = _int("OLLAMA_NUM_CTX", 8192)
+# Banc d'essai (bench/) : délai maximal par modèle, en secondes
+BENCH_TIMEOUT = _float("BENCH_TIMEOUT", 1800)
 
 # --- Base vectorielle --------------------------------------------------------
 VECTOR_STORE = _str("VECTOR_STORE", "qdrant")  # qdrant ou pgvector
