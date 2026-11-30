@@ -16,7 +16,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 - `eval/` : questions de référence et évaluation.
 - `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
 - `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
-- `.github/workflows/ci.yml` : CI (ruff + pytest) sur push vers `main` et sur pull request.
+- `.github/workflows/ci.yml` : CI (ruff + pytest, puis image Docker) sur push vers `main` et sur pull request.
 
 ## Commandes
 
@@ -40,6 +40,19 @@ API (avec `JWT_SECRET` dans `.env`), puis http://localhost:8000/docs :
 uvicorn app.api:app --reload
 python -m scripts.creer_comptes   # régénère comptes.json
 ```
+
+Tout le projet dans Docker (API, Qdrant et PostgreSQL/pgvector ; Ollama reste sur le Mac, `.env` requis) :
+
+```bash
+docker compose up --build   # puis http://localhost:8000/docs
+docker compose run --rm api python main.py -u alice --reindex -q "Télétravail ?"   # réindexer
+```
+
+- Réindexer API arrêtée (`docker compose stop api`) : pgvector ajoute les lignes sans les écraser.
+- Après une modification de `acces.json` ou `comptes.json` : `docker compose up -d --force-recreate api`.
+- Dans `.env`, `DATABASE_URL` doit être un chemin relatif (`sqlite:///data/helpdesk.db`) : il vaut dans le conteneur.
+- PostgreSQL n'est pas publié sur le Mac (5432 est souvent pris) : `VECTOR_STORE=pgvector` ne sert que dans l'API.
+- Ports 6333 (Qdrant) et 8000 à libérer avant (`docker stop qdrant`).
 
 Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine) :
 

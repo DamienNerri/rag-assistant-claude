@@ -1,0 +1,70 @@
+# Tout le projet : docker compose up --build, puis http://localhost:8000/docs
+# Ollama reste sur le Mac. Les ports ne sont ouverts que sur cette machine (127.0.0.1).
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "bash", "-c", ":> /dev/tcp/127.0.0.1/6333"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Port 5432 non publié : seule l'API s'y connecte, et il est souvent déjà pris.
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+      POSTGRES_DB: rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h : pendant l'initialisation, PostgreSQL n'écoute que sur son socket
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "rag", "-d", "rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    env_file: .env
+    # Priorité sur le .env, dont les adresses sont celles du Mac
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+      QDRANT_URL: http://qdrant:6333
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: rag
+      PG_PASSWORD: rag
+      PG_DATABASE: rag
+      DOCUMENTS_DIR: ./documents
+      ACCESS_FILE: ./acces.json
+      ACCOUNTS_FILE: ./comptes.json
+      AUDIT_DB_URL: sqlite:////app/var/audit.db
+    # host.docker.internal n'existe d'office que sur Docker Desktop
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./documents:/app/documents:ro
+      - ./data:/app/data:ro
+      # Après une révocation : docker compose up -d --force-recreate api (un fichier monté seul
+      # peut rester l'ancien si l'éditeur l'a remplacé, et les droits sont lus une fois)
+      - ./acces.json:/app/acces.json:ro
+      - ./comptes.json:/app/comptes.json:ro
+      - audit:/app/var
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  qdrant_storage:
+  pgdata:
+  audit:
