@@ -10,10 +10,15 @@ import math
 import operator
 import time
 from dataclasses import dataclass, field
+from typing import Annotated, Any
 
+import httpx
 from langchain.agents import create_agent
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
+from langgraph.errors import GraphRecursionError
+from notion_client.errors import NotionClientErrorBase
+from pydantic import WithJsonSchema
 
 from app import config
 from app.access import User, peut_utiliser
@@ -29,6 +34,22 @@ OPERATIONS = {
     ast.Div: operator.truediv,
 }
 EXPRESSION_MAX = 200
+JOURS = 7
+
+# Annoncés au modèle avec leur type, mais jamais refusés par Pydantic : avec return_direct,
+# une erreur de validation finirait la question sans nouvel essai. Le code convertit.
+Texte = Annotated[Any, WithJsonSchema({"type": "string"})]
+Entier = Annotated[Any, WithJsonSchema({"type": "integer"})]
+
+
+def _critere(valeur) -> str:
+    """Texte d'un critère : un booléen devient Oui ou Non, « null » ou None devient vide."""
+    if isinstance(valeur, bool):
+        return "Oui" if valeur else "Non"
+    if isinstance(valeur, list):
+        valeur = ", ".join(str(v) for v in valeur)
+    texte = "" if valeur is None else str(valeur).strip()
+    return "" if texte.casefold() in ("null", "none") else texte
 
 
 def _calculer(noeud):
@@ -44,13 +65,13 @@ def _calculer(noeud):
 def safe_eval(expression: str) -> int | float:
     """Nombres, + - * /, parenthèses et signe moins ; tout le reste lève ValueError."""
     try:
-        if len(expression) > EXPRESSION_MAX:
+        if not isinstance(expression, str) or len(expression) > EXPRESSION_MAX:
             raise ValueError
         resultat = _calculer(ast.parse(expression.strip(), mode="eval").body)
         if not math.isfinite(resultat):
             raise ValueError
     except (ValueError, SyntaxError, ArithmeticError, RecursionError, MemoryError):
-        raise ValueError(f"Expression refusée : {expression[:50]!r}") from None
+        raise ValueError(f"Expression refusée : {str(expression)[:50]!r}") from None
     return resultat
 
 
@@ -61,21 +82,33 @@ class Trace:
     question: str = ""
     agents: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
-    reponses: dict[str, str] = field(default_factory=dict)  # par agent
-    calcul: bool = False
+    # Résultats d'outils, par agent (ou « calculer ») : la réponse vient d'eux seuls.
+    resultats: dict[str, list[str]] = field(default_factory=dict)
+
+    def ajouter(self, nom: str, texte: str) -> None:
+        self.resultats.setdefault(nom, []).append(texte)
+
+    def reponse(self) -> str:
+        """Textes sans doublon, dans un ordre fixe ; NOT_FOUND seulement s'il n'y a rien d'autre."""
+        noms = ("calculer", "documents", "clients", "audit")
+        textes = dict.fromkeys(t for nom in noms for t in self.resultats.get(nom, []))
+        utiles = [t for t in textes if t not in (config.NOT_FOUND, config.NOT_UNDERSTOOD)]
+        if utiles:
+            return "\n\n".join(utiles)
+        return next(iter(textes), config.NOT_FOUND)
 
     def ajouter_sources(self, sources) -> None:
-        self.sources += [s for s in sources if s not in self.sources]
+        self.sources = list(dict.fromkeys([*self.sources, *sources]))
 
 
 def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
     """Agent Documents, pour un utilisateur fixé par le code."""
 
     @tool(return_direct=True)
-    def rechercher_documents(question: str = "") -> str:
+    def rechercher_documents(question: Texte = "") -> str:
         """Cherche la réponse à la question dans les documents internes et le helpdesk."""
         # La question d'origine, pas celle recopiée par le modèle (accents cassés).
-        reponse = engine.ask(trace.question or question, user)
+        reponse = engine.ask(trace.question, user)
         trace.ajouter_sources(reponse.sources)
         return reponse.text
 
@@ -87,21 +120,24 @@ def clients_agent(model, trace: Trace, notion_client=None):
 
     @tool(return_direct=True)
     def rechercher_clients(
-        nom: str | None = "", statut: str | None = "", licence_payee: str | None = ""
+        nom: Texte = "", statut: Texte = "", licence_payee: Texte = ""
     ) -> str:
         """Liste les clients et le total de leurs montants. Laisser vide un critère non demandé.
 
         nom : nom exact du client. statut : statut exact du client.
         licence_payee : « Oui » ou « Non » (« Non » pour les impayés).
         """
+        nom, statut, licence_payee = _critere(nom), _critere(statut), _critere(licence_payee)
         try:
             texte = search_clients(nom, statut, licence_payee, client=notion_client)
         except ValueError as erreur:
             return str(erreur)
+        except (NotionClientErrorBase, httpx.HTTPError):
+            return config.NOTION_DOWN
         trace.ajouter_sources([config.SOURCE_CLIENTS])
         # Affichés : un petit modèle ajoute parfois un critère qui n'est pas dans la question.
         criteres = {"nom": nom, "statut": statut, "licence payée": licence_payee}
-        appliques = ", ".join(f"{c} = {v.strip()}" for c, v in criteres.items() if v and v.strip())
+        appliques = ", ".join(f"{c} = {v}" for c, v in criteres.items() if v)
         return f"{texte}\nCritères appliqués : {appliques or 'aucun'}"
 
     return create_agent(model, [rechercher_clients], system_prompt=config.CLIENTS_PROMPT)
@@ -111,19 +147,19 @@ def audit_agent(model, audit: AuditLog):
     """Agent Audit : seulement les requêtes prévues par AuditLog."""
 
     @tool(return_direct=True)
-    def statistiques_questions(jours: int | None = 7) -> str:
+    def statistiques_questions(jours: Entier = JOURS) -> str:
         """Nombre de questions posées, par utilisateur et par agent."""
         try:
-            return audit.stats(7 if jours is None else jours)
+            return audit.stats(JOURS if jours is None else jours)
         except ValueError as erreur:
             return str(erreur)
 
     @tool(return_direct=True)
-    def consultations(agent: str, jours: int | None = 7) -> str:
+    def consultations(agent: Texte = "", jours: Entier = JOURS) -> str:
         """Qui a utilisé un agent (documents, clients ou audit), quand et pour quelle question."""
         try:
             return audit.consultations(
-                agent.strip().removeprefix("agent_"), 7 if jours is None else jours
+                _critere(agent).removeprefix("agent_"), JOURS if jours is None else jours
             )
         except ValueError as erreur:
             return str(erreur)
@@ -143,13 +179,12 @@ def _poser(agent, question: str) -> list:
 def delegate(nom: str, agent, trace: Trace) -> str:
     """Pose la question d'ORIGINE à l'agent ; sa réponse vient de ses outils, telle quelle."""
     trace.agents.append(nom)  # avant l'appel : un échec doit se voir dans le journal
-    textes = [
-        m.content for m in _poser(agent, trace.question)
-        if isinstance(m, ToolMessage) and m.status != "error"
-    ]
+    appels = [m for m in _poser(agent, trace.question) if isinstance(m, ToolMessage)]
+    textes = [m.content for m in appels if m.status != "error"]
     # Sans résultat d'outil, la réponse serait une invention du modèle.
-    trace.reponses[nom] = "\n".join(dict.fromkeys(textes)) or config.NOT_FOUND
-    return trace.reponses[nom]
+    for texte in textes or [config.NOT_UNDERSTOOD if appels else config.NOT_FOUND]:
+        trace.ajouter(nom, texte)
+    return "\n".join(textes)
 
 
 class Orchestrator:
@@ -164,32 +199,33 @@ class Orchestrator:
         self.tool_names = [t.name for t in self._outils(Trace())]
 
     def _outils(self, trace: Trace) -> list:
-        @tool
-        def calculer(expression: str) -> str:
+        @tool(return_direct=True)
+        def calculer(expression: Texte) -> str:  # obligatoire, pour mistral
             """Calcule une expression : nombres, + - * / et parenthèses."""
             try:
-                resultat = safe_eval(expression)
+                texte = f"{expression} = {safe_eval(expression)}"
             except ValueError as erreur:
-                return str(erreur)
-            trace.calcul = True
-            return str(resultat)
+                texte = str(erreur)
+            # Le résultat vient du code : le modèle ne peut pas le recopier de travers.
+            trace.ajouter("calculer", texte)
+            return texte
 
         # `question` est ignorée : le modèle ne peut ni la reformuler, ni choisir l'utilisateur.
         # L'argument existe car mistral n'appelle pas un outil qui n'en a aucun.
         @tool(return_direct=True)
-        def agent_documents(question: str = "") -> str:
+        def agent_documents(question: Texte = "") -> str:
             """Documents internes : règles, procédures, télétravail, matériel, helpdesk…"""
             agent = documents_agent(self.model, self.engine, self.user, trace)
             return delegate("documents", agent, trace)
 
         @tool(return_direct=True)
-        def agent_clients(question: str = "") -> str:
+        def agent_clients(question: Texte = "") -> str:
             """Base clients : clients, statuts, licences payées ou impayées, montants, totaux."""
             agent = clients_agent(self.model, trace, self.notion_client)
             return delegate("clients", agent, trace)
 
         @tool(return_direct=True)
-        def agent_audit(question: str = "") -> str:
+        def agent_audit(question: Texte = "") -> str:
             """Journal d'audit : qui a consulté quoi et quand, nombre de questions posées."""
             return delegate("audit", audit_agent(self.model, self.audit), trace)
 
@@ -213,10 +249,12 @@ class Orchestrator:
         agent = create_agent(
             self.model, self._outils(trace), system_prompt=config.ORCHESTRATOR_PROMPT
         )
-        dernier = _poser(agent, trace.question)[-1]
-        if trace.reponses:
-            # Les réponses des agents partent telles quelles, sans réécriture par le modèle.
-            texte = "\n\n".join(dict.fromkeys(trace.reponses.values()))
-            return Answer(texte, trace.sources)
-        # Sans agent ni calcul, le modèle répond de mémoire : rien ne le prouve.
-        return Answer(dernier.text if trace.calcul else config.NOT_FOUND)
+        try:
+            _poser(agent, trace.question)
+        except GraphRecursionError:
+            # Le modèle boucle : on garde ce qui est déjà obtenu.
+            if not trace.resultats:
+                return Answer(config.NOT_UNDERSTOOD)
+        # Les résultats partent tels quels, sans réécriture par le modèle. Sans aucun
+        # résultat d'outil, il répondrait de mémoire : rien ne le prouve.
+        return Answer(trace.reponse(), trace.sources)

@@ -104,6 +104,8 @@ SYSTEM_PROMPT = (
 # Nombre maximal d'étapes d'un agent : un petit modèle peut boucler sur un outil
 AGENT_MAX_STEPS = _int("AGENT_MAX_STEPS", 12)
 SOURCE_CLIENTS = "Base clients Notion"
+NOT_UNDERSTOOD = "Je n'ai pas compris la demande : reformulez votre question."
+NOTION_DOWN = "La base clients Notion ne répond pas : réessayez plus tard."
 
 # Étapes positives seulement : une consigne comme « si aucun agent ne peut répondre, dis
 # que… » est recopiée telle quelle par un petit modèle, même quand un agent a répondu.

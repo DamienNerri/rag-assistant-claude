@@ -2,16 +2,17 @@
 
 import itertools
 import json
+import time
 
+import httpx
 import pytest
 from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
-from langgraph.errors import GraphRecursionError
 from sqlalchemy import select
 
 from app import agents, config
 from app.access import User, get_user
-from app.agents import Orchestrator
+from app.agents import Orchestrator, Trace
 from app.audit import JOURNAL, AuditLog
 from app.rag import Answer
 from tests.test_clients import IMPAYES, FakeNotion
@@ -158,17 +159,17 @@ def test_audit_agent(audit):
 
 
 def test_calculer(audit):
+    """Le résultat vient du code : le modèle n'est pas rappelé, il ne peut pas le déformer."""
     orch = orchestrateur("alice", audit, appel("calculer", expression="6 * 7"),
-                         AIMessage("Cela fait 42."))
-    assert orch.ask("6 fois 7 ?").text == "Cela fait 42."
-    assert orch.model.vus[1][-1].content == "42"
+                         AIMessage("Cela fait 43."))
+    assert orch.ask("6 fois 7 ?").text == "6 * 7 = 42"
+    assert len(orch.model.vus) == 1
 
 
-def test_calculer_refuse_du_code(audit):
-    orch = orchestrateur("alice", audit, appel("calculer", expression="open('x')"),
-                         AIMessage("Voici le fichier"))
-    assert orch.ask("Lis x").text == config.NOT_FOUND
-    assert "Expression refusée" in orch.model.vus[1][-1].content
+@pytest.mark.parametrize("expression", ["open('x')", None, 5])
+def test_calculer_refuse_le_reste(audit, expression):
+    orch = orchestrateur("alice", audit, appel("calculer", expression=expression))
+    assert orch.ask("Lis x").text.startswith("Expression refusée")
 
 
 def test_reponse_de_memoire_remplacee(audit):
@@ -180,14 +181,117 @@ def test_reponse_de_memoire_remplacee(audit):
     assert [ligne[2] for ligne in journal(audit)] == [[], ["clients"]]
 
 
-def test_deux_agents_a_la_fois(audit, monkeypatch):
-    monkeypatch.setattr(agents, "delegate", lambda nom, agent, trace:
-                        trace.reponses.setdefault(nom, f"réponse {nom}"))
-    deux = AIMessage("", tool_calls=[
-        {"name": nom, "args": {}, "id": nom} for nom in ("agent_documents", "agent_clients")
-    ])
-    texte = orchestrateur("chloe", audit, deux).ask("?").text
-    assert sorted(texte.split("\n\n")) == ["réponse clients", "réponse documents"]
+def ensemble(*appels):
+    return AIMessage("", tool_calls=[a.tool_calls[0] for a in appels])
+
+
+def test_calcul_et_agent_ensemble(audit):
+    orch = orchestrateur(
+        "alice", audit, ensemble(appel("agent_documents"), appel("calculer", expression="6*7")),
+        appel("rechercher_documents"),
+    )
+    assert orch.ask("?").text == "6*7 = 42\n\nTrois jours."
+
+
+def test_ordre_fixe_et_doublons(audit):
+    trace = Trace()
+    for nom, texte in [("clients", "c"), ("documents", config.NOT_FOUND), ("clients", "c"),
+                       ("clients", config.NOT_FOUND), ("clients", "c2"), ("calculer", "k")]:
+        trace.ajouter(nom, texte)
+    assert trace.reponse() == "k\n\nc\n\nc2"  # une bonne réponse n'est jamais écrasée
+    trace.ajouter_sources(["a", "a"])
+    assert trace.sources == ["a"]
+
+
+@pytest.mark.parametrize("valeur", [None, {"q": "x"}, ["a"], 3])
+def test_argument_ignore_jamais_refuse(audit, valeur):
+    orch = orchestrateur("alice", audit, appel("agent_documents", question=valeur),
+                         appel("rechercher_documents", question=valeur))
+    assert orch.ask("?").text == "Trois jours."
+
+
+@pytest.mark.parametrize(("criteres", "nombre", "affiche"), [
+    ({"licence_payee": False}, 4, "licence payée = Non"),
+    ({"licence_payee": "Non", "nom": "null"}, 4, "licence payée = Non"),
+    ({"statut": ["Actif"]}, 6, "statut = Actif"),
+    ({"nom": "Garage Lemaire"}, 1, "nom = Garage Lemaire"),
+    ({}, 8, "aucun"),
+])
+def test_criteres_des_clients(audit, criteres, nombre, affiche):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **criteres), notion=FakeNotion())
+    texte = orch.ask("?").text
+    assert texte.startswith(f"{nombre} client(s)")
+    assert texte.endswith(f"Critères appliqués : {affiche}")
+
+
+@pytest.mark.parametrize(("outil", "arguments", "attendu"), [
+    ("consultations", {}, "Agent inconnu"),
+    ("consultations", {"agent": None}, "Agent inconnu"),
+    ("consultations", {"agent": "clients", "jours": 30}, "sur 30 jours"),
+    ("statistiques_questions", {"jours": 30}, "30 derniers jours"),
+    ("statistiques_questions", {"jours": "une semaine"}, "jours doit être un entier"),
+    ("statistiques_questions", {"jours": 7.5}, "jours doit être un entier"),
+])
+def test_arguments_de_l_audit(audit, outil, arguments, attendu):
+    audit.record("chloe", "q", ["clients"], [], 1)
+    orch = orchestrateur("david", audit, appel("agent_audit"), appel(outil, **arguments))
+    assert attendu in orch.ask("?").text
+
+
+def test_appel_refuse_jamais_montre(audit):
+    """Un outil inconnu côté sous-agent : message clair, sans l'erreur de LangChain."""
+    orch = orchestrateur("chloe", audit, appel("agent_clients"), appel("inconnu"),
+                         AIMessage("5 clients"), notion=FakeNotion())
+    assert orch.ask("?").text == config.NOT_UNDERSTOOD
+
+
+def test_notion_en_panne(audit):
+    class Panne:
+        class databases:  # noqa: N801
+            @staticmethod
+            def retrieve(_):
+                raise httpx.ConnectError("secret")
+
+    orch = orchestrateur("chloe", audit, appel("agent_clients"), appel("rechercher_clients"),
+                         notion=Panne())
+    assert orch.ask("?").text == config.NOTION_DOWN
+    assert journal(audit) == [("chloe", "?", ["clients"], [])]
+
+
+def test_prompts_transmis(audit):
+    orch = orchestrateur(
+        "david", audit, appel("agent_documents"), appel("rechercher_documents"),
+        appel("agent_clients"), appel("rechercher_clients"),
+        appel("agent_audit"), appel("statistiques_questions"), notion=FakeNotion(),
+    )
+    for _ in range(3):
+        orch.ask("?")
+    assert [m[0].content for m in orch.model.vus] == [
+        config.ORCHESTRATOR_PROMPT, config.DOCUMENTS_PROMPT, config.ORCHESTRATOR_PROMPT,
+        config.CLIENTS_PROMPT, config.ORCHESTRATOR_PROMPT, config.AUDIT_PROMPT,
+    ]
+
+
+def test_modele_par_defaut(audit, monkeypatch):
+    monkeypatch.setattr(agents, "get_chat_model", lambda: "modèle")
+    assert Orchestrator(FauxMoteur(), get_user("alice"), audit).model == "modèle"
+
+
+@pytest.mark.parametrize("erreur", [KeyboardInterrupt, SystemExit])
+def test_interruption_journalisee_avec_la_duree(audit, erreur):
+    class Moteur:
+        def ask(self, question, user):
+            time.sleep(0.03)
+            raise erreur
+
+    orch = orchestrateur("alice", audit, appel("agent_documents"),
+                         appel("rechercher_documents"), moteur=Moteur())
+    with pytest.raises(erreur):
+        orch.ask("?")
+    assert journal(audit) == [("alice", "?", ["documents"], [])]
+    with audit.engine.connect() as connexion:
+        assert connexion.execute(select(JOURNAL.c.duree_ms)).scalar() >= 30
 
 
 def test_erreur_notion_claire(audit):
@@ -216,12 +320,20 @@ def test_every_question_is_audited(audit):
 
 
 def test_boucle_limitee_et_journalisee(audit):
-    boucle = [appel("calculer", expression="1 + 1") for _ in range(50)]
-    orch = orchestrateur("alice", audit, *boucle)
-    with pytest.raises(GraphRecursionError):
-        orch.ask("boucle")
+    """Un modèle qui redemande sans fin un outil inexistant : message clair, pas d'exception."""
+    orch = orchestrateur("alice", audit, *[appel("inconnu") for _ in range(50)])
+    assert orch.ask("boucle").text == config.NOT_UNDERSTOOD
     assert len(orch.model.vus) < config.AGENT_MAX_STEPS
     assert journal(audit) == [("alice", "boucle", [], [])]
+
+
+def test_boucle_garde_les_resultats(audit):
+    """Un résultat obtenu avant la boucle n'est pas perdu."""
+    orch = orchestrateur(
+        "alice", audit, ensemble(appel("agent_documents"), appel("inconnu")),
+        appel("rechercher_documents"), *[appel("inconnu") for _ in range(50)],
+    )
+    assert orch.ask("boucle").text == "Trois jours."
 
 
 def test_pas_de_reponse_si_le_journal_echoue(audit, monkeypatch):
