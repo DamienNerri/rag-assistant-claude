@@ -6,7 +6,17 @@ context_precision et context_recall (recherche). Résultats dans eval/results.cs
 
 Lit l'index existant sans jamais le recréer : après un changement de CHUNK_SIZE, réindexer
 d'abord (python main.py -u david --reindex), sinon MLflow noterait un réglage qui n'est pas
-celui de l'index. Avec un petit juge local, les scores sont indicatifs.
+celui de l'index. À lancer depuis la racine du dépôt (mlflow.db et mlruns/ y sont écrits).
+
+Les moyennes portent sur les questions qui ont une réponse dans les documents : sur l'autre,
+le bon comportement est de refuser, et Ragas le noterait 0. Deux comptes à part :
+refus_corrects (questions sans réponse refusées) et refus_a_tort (avec réponse, refusées).
+Les scores sont indicatifs : le juge est un petit modèle local, qui se note lui-même. Deux
+runs dont le nombre de notes manquantes (<métrique>_missing) diffère se comparent mal.
+
+ATTENTION : david voit tous les niveaux, donc results.csv et son artefact MLflow contiennent
+des extraits rh et direction. Ils restent sur le Mac si MLFLOW_TRACKING_URI est local ; un
+LLM_PROVIDER distant (openai, bedrock) reçoit, lui, tous les extraits.
 """
 
 import math
@@ -20,6 +30,7 @@ os.environ["RAGAS_DO_NOT_TRACK"] = "true"
 os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
 
 from app import config  # noqa: E402
+from eval.calibrer_seuil import SANS_REPONSE  # noqa: E402
 
 RESULTATS = Path(__file__).resolve().parent / "results.csv"
 METRIQUES = ("faithfulness", "answer_relevancy", "context_precision", "context_recall")
@@ -60,7 +71,7 @@ def run_params() -> dict:
         "chunk_overlap": config.CHUNK_OVERLAP,
         "top_k": config.TOP_K,
         "similarity_cutoff": config.SIMILARITY_CUTOFF,
-        "vector_store": config.VECTOR_STORE,
+        "vector_store": config.VECTOR_STORE.lower(),
         "eval_user": config.EVAL_USER,
     }
 
@@ -69,12 +80,9 @@ def evaluer(dataset):
     """Les 4 métriques, notées par le LLM du projet ; renvoie un DataFrame (une ligne/question)."""
     from langchain_core.embeddings import Embeddings
     from ragas import RunConfig, evaluate
-    from ragas.metrics import (  # dépréciées, mais les seules acceptées par evaluate() en 0.4.4
-        answer_relevancy,
-        context_precision,
-        context_recall,
-        faithfulness,
-    )
+
+    # Dépréciées, mais les seules acceptées par evaluate() en 0.4.4
+    from ragas.metrics import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness
 
     from app.models import get_chat_model, get_embed_model
 
@@ -89,32 +97,51 @@ def evaluer(dataset):
 
     resultat = evaluate(
         dataset,
-        metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
+        # strictness=1 : à 3 (défaut), trois requêtes partiraient ensemble vers Ollama, et la
+        # dernière attendrait les autres dans son propre délai (REQUEST_TIMEOUT).
+        metrics=[
+            Faithfulness(), AnswerRelevancy(strictness=1), ContextPrecision(), ContextRecall()
+        ],
         llm=get_chat_model(),
         embeddings=_Embeddings(),
-        # Un seul worker : Ollama traite les requêtes une par une, les autres expireraient.
+        # EVAL_TIMEOUT borne une métrique sur une question ; chaque requête au juge reste
+        # bornée par REQUEST_TIMEOUT.
         run_config=RunConfig(timeout=config.EVAL_TIMEOUT, max_workers=1, max_retries=2),
     )
     return resultat.to_pandas()
 
 
 def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
-    """Moyenne de chaque métrique et nombre de notes manquantes (échec du juge)."""
+    """Scores et nombre de notes manquantes (échec du juge), sur les questions avec réponse."""
+    avec = df[df["reference"] != SANS_REPONSE]
+    sans = df[df["reference"] == SANS_REPONSE]
     scores, manquantes = {}, {}
     for nom in METRIQUES:
-        moyenne = df[nom].mean()  # ignore les notes manquantes
-        manquantes[nom] = int(df[nom].isna().sum())
+        # Sans extrait, Ragas donne context_precision = 0 sans appeler le juge : ce 0 est
+        # une vraie faute ici, mais ne prouve pas que le juge fonctionne (voir main).
+        moyenne = avec[nom].mean()  # ignore les notes manquantes
+        manquantes[nom] = int(avec[nom].isna().sum())
         if not math.isnan(moyenne):
             scores[nom] = float(moyenne)
+    if len(scores) == len(METRIQUES):
+        scores["refus_corrects"] = float((sans["response"] == config.NOT_FOUND).mean())
+        scores["refus_a_tort"] = float((avec["response"] == config.NOT_FOUND).mean())
     return scores, manquantes
+
+
+def ouvrir_mlflow() -> None:
+    """Ouvre le suivi MLflow avant le long calcul : une adresse invalide échoue tout de suite."""
+    import mlflow
+
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    mlflow.set_experiment(config.MLFLOW_EXPERIMENT)
 
 
 def journaliser(params: dict, scores: dict, manquantes: dict, csv: Path) -> str:
     """Un run MLflow : paramètres, métriques et CSV en artefact. Renvoie l'identifiant du run."""
     import mlflow
 
-    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
-    mlflow.set_experiment(config.MLFLOW_EXPERIMENT)
+    ouvrir_mlflow()
     with mlflow.start_run() as run:
         mlflow.log_params(params)
         mlflow.log_metrics(scores)
@@ -124,26 +151,45 @@ def journaliser(params: dict, scores: dict, manquantes: dict, csv: Path) -> str:
 
 
 def main() -> int:
-    from app.access import get_user
+    from app.access import UnknownUserError, get_user
     from app.rag import RagEngine
     from app.vector_stores import get_backend
-    from eval.calibrer_seuil import lire_questions
+    from eval import calibrer_seuil
 
+    try:
+        user = get_user(config.EVAL_USER)
+    except UnknownUserError as erreur:
+        print(f"EVAL_USER : {erreur}")
+        return 1
     # Sans index, RagEngine indexerait tous les documents : une mesure ne modifie rien.
     if not get_backend().exists():
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
-    dataset = collect_samples(RagEngine(), lire_questions(), get_user(config.EVAL_USER))
+    ouvrir_mlflow()
+    dataset = collect_samples(RagEngine(), calibrer_seuil.lire_questions(), user)
+    # Collection vide, ou utilisateur sans niveau : tous les scores vaudraient 0.
+    if not any(e.retrieved_contexts for e in dataset.samples):
+        print(
+            f"L'index {config.COLLECTION_NAME!r} n'a donné d'extrait à aucune question : "
+            f"réindexez, ou vérifiez les niveaux de {user.login}."
+        )
+        return 1
     df = evaluer(dataset)
     df.to_csv(RESULTATS, index=False)
     scores, manquantes = moyennes(df)
-    run_id = journaliser(run_params(), scores, manquantes, RESULTATS)
     for nom in METRIQUES:
         valeur = f"{scores[nom]:.3f}" if nom in scores else "aucune note"
         suite = f" ({manquantes[nom]} note(s) manquante(s))" if manquantes[nom] else ""
         print(f"{nom:18} {valeur}{suite}")
+    # Avant MLflow : une panne de MLflow ne doit pas cacher des heures de calcul.
+    if any(nom not in scores for nom in METRIQUES):
+        print(f"Juge en échec : rien n'est journalisé. Détail dans {RESULTATS}")
+        return 1
+    print(f"{'refus_corrects':18} {scores['refus_corrects']:.3f}")
+    print(f"{'refus_a_tort':18} {scores['refus_a_tort']:.3f}")
+    run_id = journaliser(run_params(), scores, manquantes, RESULTATS)
     print(f"Run MLflow {run_id}, détail dans {RESULTATS}")
-    return 0 if scores else 1
+    return 0
 
 
 if __name__ == "__main__":
