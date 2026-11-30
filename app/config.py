@@ -110,6 +110,14 @@ SYSTEM_PROMPT = (
     "Réponds en français, de façon concise."
 )
 
+# --- Évaluation (eval/) ------------------------------------------------------
+# david voit tous les niveaux : on mesure la qualité du RAG, pas les droits
+EVAL_USER = _str("EVAL_USER", "david")
+# Délai maximal d'une métrique sur une question, en secondes : le juge local est lent
+EVAL_TIMEOUT = _int("EVAL_TIMEOUT", 3600)
+MLFLOW_TRACKING_URI = _str("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
+MLFLOW_EXPERIMENT = _str("MLFLOW_EXPERIMENT", "rag-assistant")
+
 # --- Agents ------------------------------------------------------------------
 # Nombre maximal d'étapes d'un agent : un petit modèle peut boucler sur un outil
 AGENT_MAX_STEPS = _int("AGENT_MAX_STEPS", 12)
