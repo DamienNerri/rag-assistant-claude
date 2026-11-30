@@ -1,0 +1,9 @@
+Client,Statut,Licence payée,Montant annuel (€),Échéance,E-mail,Téléphone,Site,Notes
+Boulangeries Delage,Actif,No,2400,2026-09-30,compta@delage.example,01 99 00 10 01,https://delage.example,Relance envoyée.
+Cabinet Vasseur,Actif,Yes,6000,2027-01-31,contact@vasseur.example,01 99 00 10 02,https://vasseur.example,
+Clinique Saint-Aubin,Actif,Yes,9600,2027-03-31,achats@saint-aubin.example,01 99 00 10 03,https://saint-aubin.example,Renouvellement automatique.
+Domaine des Trois Chênes,En attente,No,4800,2026-10-31,contact@troischenes.example,01 99 00 10 04,https://troischenes.example,Attend le devis de renouvellement.
+Garage Lemaire,Actif,No,1800,2026-11-15,garage@lemaire.example,01 99 00 10 05,https://lemaire.example,
+Imprimerie Moreau,Résilié,No,3000,2026-08-31,compta@moreau.example,01 99 00 10 06,https://moreau.example,Dernière facture impayée.
+Librairie Perrault,Actif,Yes,1200,2027-02-28,librairie@perrault.example,01 99 00 10 07,https://perrault.example,
+Transports Kermadec,Actif,Yes,3600,2027-04-30,direction@kermadec.example,01 99 00 10 08,https://kermadec.example,

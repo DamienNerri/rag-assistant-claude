@@ -12,7 +12,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 - `main.py` : ligne de commande (`python main.py -u alice -q "…"`).
 - `tests/` : tests pytest (un fichier `test_<module>.py` par module).
 - `documents/` : documents à indexer (seuls les documents fictifs listés dans `.gitignore` sont commités).
-- `data/` : données générées ou bases locales (non commitées, sauf le script `helpdesk.sql`).
+- `data/` : données générées ou bases locales (non commitées, sauf `helpdesk.sql` et `suivi_clients_notion.csv`).
 - `eval/` : questions de référence et évaluation.
 - `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
 - `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
