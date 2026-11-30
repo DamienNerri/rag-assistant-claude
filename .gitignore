@@ -13,6 +13,8 @@ __pycache__/
 # Données générées en local
 data/*
 !data/.gitkeep
+# Script de la base helpdesk fictive (la base .db, elle, reste ignorée)
+!data/helpdesk.sql
 qdrant_storage/
 pgdata/
 mlruns/

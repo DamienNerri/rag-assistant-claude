@@ -44,8 +44,13 @@ class Answer:
 
 
 def format_source(metadata: dict, score: float | None = None) -> str:
-    """« fichier, p. N, section, onglet X, ligne N (score 0.62) », selon ce qui est présent."""
+    """« fichier, p. N, section, onglet X, ligne N (score 0.62) », selon ce qui est présent.
+
+    Un ticket de la base helpdesk donne « Base helpdesk : ticket 101 ».
+    """
     parties = [str(metadata.get("source", "source inconnue"))]
+    if metadata.get("ticket") not in (None, ""):
+        parties[0] += f" : ticket {metadata['ticket']}"
     for cle, gabarit in (
         ("page", "p. {}"),
         ("section", "{}"),

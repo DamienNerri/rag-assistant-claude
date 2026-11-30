@@ -1,6 +1,8 @@
 """Fixtures communes : faux modèles et Qdrant en mémoire (ni Ollama ni Docker)."""
 
 import shutil
+import sqlite3
+from pathlib import Path
 
 import pytest
 from llama_index.core import Settings
@@ -30,6 +32,23 @@ def _sans_ocr(monkeypatch):
     """Sans Tesseract, l'OCR est coupé : une page scannée est simplement ignorée."""
     if not TESSERACT:
         monkeypatch.setattr(loaders, "ocr_page", lambda path, page: "")
+
+
+@pytest.fixture(autouse=True)
+def _sans_base_sql(monkeypatch):
+    """Aucun test ne lit la base du .env : load_all() ne lit que les fichiers."""
+    monkeypatch.setattr(config, "DATABASE_URL", "")
+
+
+@pytest.fixture
+def helpdesk_db(tmp_path):
+    """URL d'une base SQLite temporaire, créée depuis le script data/helpdesk.sql."""
+    script = Path(__file__).resolve().parent.parent / "data" / "helpdesk.sql"
+    base = tmp_path / "helpdesk.db"
+    connexion = sqlite3.connect(base)
+    connexion.executescript(script.read_text(encoding="utf-8"))
+    connexion.close()
+    return f"sqlite:///{base}"
 
 
 @pytest.fixture

@@ -511,6 +511,18 @@ def test_delai_restaure_le_gestionnaire_et_la_minuterie():
     assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
 
 
+def test_index_du_banc_sans_la_base_helpdesk(helpdesk_db, tmp_path, monkeypatch):
+    dossier = tmp_path / "documents"
+    dossier.mkdir()
+    (dossier / "a.txt").write_text("Texte.", encoding="utf-8")
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", str(dossier))
+    monkeypatch.setattr(config, "DATABASE_URL", helpdesk_db)
+    _, backend = mesures.index_en_memoire(MockEmbedding(embed_dim=config.EMBED_DIM))
+
+    assert backend.client.count("bench").count == 1
+    assert config.DATABASE_URL == helpdesk_db  # rétabli ensuite
+
+
 def test_rag_seuil_neutralise_bon_embedding_et_utilisateur(monkeypatch):
     vus = {}
     monkeypatch.setattr(mesures, "index_en_memoire", lambda e: (None, "backend"))

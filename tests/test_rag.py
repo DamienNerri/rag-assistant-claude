@@ -264,6 +264,9 @@ def test_format_source():
     attendu = "a.pdf, p. 3, Congés, onglet T1, ligne 4 (score 0.62)"
     assert format_source(complet, 0.62) == attendu
     assert format_source({"source": "a.md"}) == "a.md"
+    ticket = {"source": "Base helpdesk", "ticket": 101}
+    assert format_source(ticket) == "Base helpdesk : ticket 101"
+    assert format_source(ticket, 0.62) == "Base helpdesk : ticket 101 (score 0.62)"
 
 
 def test_sources_are_deduplicated(mock_models, memory_backend, alice, monkeypatch):

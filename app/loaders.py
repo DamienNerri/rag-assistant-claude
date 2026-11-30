@@ -18,9 +18,10 @@ from llama_index.core import Document
 from pdf2image import convert_from_path
 from pdf2image.exceptions import PDFInfoNotInstalledError
 from pypdf import PdfReader
+from sqlalchemy import create_engine, text
 
 from app import config
-from app.access import niveau_document
+from app.access import niveau_document, niveau_sql
 
 # Métadonnées techniques : utiles au filtrage et au suivi, pas au sens. Elles sont
 # exclues du texte vectorisé ET du texte envoyé au LLM.
@@ -178,6 +179,35 @@ def load_xlsx(path: Path) -> list[Document]:
     return documents
 
 
+# Jamais de SELECT * ni de colonne demandeur : donnée personnelle, elle ne doit même pas
+# être lue. Seuls les tickets résolus ont une solution à proposer.
+HELPDESK_QUERY = """
+    SELECT id, probleme, solution FROM tickets
+    WHERE statut = 'résolu' AND TRIM(solution) <> ''
+    ORDER BY id
+"""
+
+
+def load_sql(url: str | None = None) -> list[Document]:
+    """Base helpdesk : un document par ticket résolu, sans aucune donnée personnelle."""
+    engine = create_engine(url or config.DATABASE_URL)
+    try:
+        with engine.connect() as connexion:
+            tickets = connexion.execute(text(HELPDESK_QUERY)).all()
+    finally:
+        engine.dispose()
+    return [
+        make_document(
+            f"Problème : {ticket.probleme}\nSolution : {ticket.solution}",
+            ("helpdesk", ticket.id),
+            source="Base helpdesk",
+            ticket=ticket.id,
+            niveau=niveau_sql(),
+        )
+        for ticket in tickets
+    ]
+
+
 # Extension (en minuscules) vers fonction de lecture.
 LOADERS: dict[str, Callable[[Path], list[Document]]] = {
     ".md": load_text,
@@ -202,5 +232,9 @@ def load_folder(directory) -> list[Document]:
 
 
 def load_all() -> list[Document]:
-    """Tous les documents de DOCUMENTS_DIR."""
-    return load_folder(config.DOCUMENTS_DIR)
+    """Les fichiers de DOCUMENTS_DIR, plus la base helpdesk si DATABASE_URL est défini."""
+    documents = load_folder(config.DOCUMENTS_DIR)
+    if config.DATABASE_URL:
+        print("Lecture : base helpdesk")
+        documents.extend(load_sql())
+    return documents
