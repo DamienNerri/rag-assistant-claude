@@ -12,7 +12,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 - `main.py` : ligne de commande (`python main.py -u alice -q "…"`).
 - `tests/` : tests pytest (un fichier `test_<module>.py` par module).
 - `documents/` : documents à indexer (seuls les documents fictifs listés dans `.gitignore` sont commités).
-- `data/` : données générées ou bases locales (non commitées).
+- `data/` : données générées ou bases locales (non commitées, sauf le script `helpdesk.sql`).
 - `eval/` : questions de référence et évaluation.
 - `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
 - `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
@@ -25,6 +25,13 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check .
 pytest -q
+```
+
+Base helpdesk fictive (puis `DATABASE_URL=sqlite:///data/helpdesk.db` dans `.env`, et réindexer) :
+
+```bash
+rm -f data/helpdesk.db   # le script ne s'applique qu'à une base vide
+sqlite3 data/helpdesk.db < data/helpdesk.sql
 ```
 
 Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine) :

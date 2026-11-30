@@ -67,11 +67,18 @@ def garder_questions(questions: list[dict], dossier) -> tuple[list[dict], list[d
 
 
 def index_en_memoire(embed_model):
-    """Backend Qdrant en mémoire et index de DOCUMENTS_DIR (pas besoin de Docker)."""
+    """Backend Qdrant en mémoire et index de DOCUMENTS_DIR (pas besoin de Docker).
+
+    Jamais la base helpdesk : les scores ne doivent pas dépendre du DATABASE_URL du .env.
+    """
     from qdrant_client import QdrantClient
 
     backend = QdrantBackend(client=QdrantClient(":memory:"), collection_name="bench")
-    index = build_index(reindex=True, backend=backend, embed_model=embed_model)
+    ancienne_url, config.DATABASE_URL = config.DATABASE_URL, ""
+    try:
+        index = build_index(reindex=True, backend=backend, embed_model=embed_model)
+    finally:
+        config.DATABASE_URL = ancienne_url
     if index is None:
         raise RuntimeError(f"aucun document lisible dans {config.DOCUMENTS_DIR}")
     return index, backend

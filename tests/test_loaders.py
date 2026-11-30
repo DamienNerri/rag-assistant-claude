@@ -1,6 +1,7 @@
 """Lecture des formats PDF, Word et Excel, sur les documents Nordelia du dépôt."""
 
 import shutil
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import openpyxl
 import pytesseract
 import pytest
 from pdf2image.exceptions import PDFInfoNotInstalledError
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from app import config, loaders
 from app.ingest import split
@@ -16,6 +19,7 @@ from app.loaders import (
     load_docx,
     load_folder,
     load_pdf,
+    load_sql,
     load_xlsx,
     row_to_text,
 )
@@ -205,3 +209,75 @@ def test_folder_reads_every_format(tmp_path, monkeypatch):
         ".md", ".pdf", ".docx", ".xlsx"
     }
     assert len(documents) == 19
+
+
+def test_sql_reads_only_resolved_tickets(helpdesk_db):
+    tickets = load_sql(helpdesk_db)
+
+    assert [t.metadata["ticket"] for t in tickets] == list(range(101, 110))
+    assert tickets[0].text.startswith("Problème : Le VPN ne se connecte plus")
+    assert "\nSolution : Mettre à jour le client VPN en version 5.2" in tickets[0].text
+    assert {t.metadata["source"] for t in tickets} == {"Base helpdesk"}
+    assert len({t.id_ for t in tickets}) == 9
+    assert [t.id_ for t in load_sql(helpdesk_db)] == [t.id_ for t in tickets]
+
+
+@pytest.mark.parametrize("statut, solution", [
+    ("en cours", "Solution provisoire."), ("résolu", None), ("résolu", "  "),
+])
+def test_sql_needs_both_a_resolved_status_and_a_solution(helpdesk_db, statut, solution):
+    with sqlite3.connect(helpdesk_db.removeprefix("sqlite:///")) as base:
+        base.execute("UPDATE tickets SET statut = ?, solution = ? WHERE id = 110",
+                     (statut, solution))
+
+    assert 110 not in [t.metadata["ticket"] for t in load_sql(helpdesk_db)]
+
+
+def test_sql_never_indexes_personal_data(helpdesk_db):
+    """Test de conformité : ni lu dans la base, ni présent dans ce qui est indexé."""
+    with sqlite3.connect(helpdesk_db.removeprefix("sqlite:///")) as base:
+        noms = [nom for (nom,) in base.execute("SELECT DISTINCT demandeur FROM tickets")]
+    assert len(noms) == 9
+
+    # SQLite annonce chaque colonne lue : un SELECT * est vu même si le nom n'est pas gardé.
+    lues = set()
+
+    def espionner(connexion, _):
+        def noter(action, table, colonne, *_):
+            if action == sqlite3.SQLITE_READ:
+                lues.add((table, colonne))
+            return sqlite3.SQLITE_OK
+
+        connexion.set_authorizer(noter)
+
+    event.listen(Engine, "connect", espionner)
+    try:
+        documents = load_sql(helpdesk_db)
+    finally:
+        event.remove(Engine, "connect", espionner)
+
+    assert {colonne for table, colonne in lues if table == "tickets"} == {
+        "id", "probleme", "solution", "statut"
+    }
+    for noeud in [*documents, *split(documents)]:
+        contenu = f"{noeud.get_content()} {noeud.metadata}"
+        assert not [nom for nom in noms if nom in contenu]
+        assert set(noeud.metadata) == {"source", "ticket", "niveau"}
+        assert "niveau" in noeud.excluded_llm_metadata_keys
+        assert "niveau" in noeud.excluded_embed_metadata_keys
+
+
+def test_sql_level_comes_from_the_access_rules(helpdesk_db, monkeypatch):
+    monkeypatch.setattr(loaders, "niveau_sql", lambda: "rh")
+    assert {t.metadata["niveau"] for t in load_sql(helpdesk_db)} == {"rh"}
+
+
+def test_load_all_adds_the_sql_database_only_when_configured(helpdesk_db, tmp_path, monkeypatch):
+    dossier = tmp_path / "documents"
+    dossier.mkdir()
+    (dossier / "a.md").write_text("Texte.", encoding="utf-8")
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", str(dossier))
+    assert len(loaders.load_all()) == 1
+
+    monkeypatch.setattr(config, "DATABASE_URL", helpdesk_db)
+    assert len(loaders.load_all()) == 10
