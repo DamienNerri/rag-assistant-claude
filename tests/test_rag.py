@@ -4,12 +4,20 @@ import shutil
 from pathlib import Path
 
 import pytest
-from llama_index.core import StorageContext, VectorStoreIndex
+from llama_index.core import Settings, StorageContext, VectorStoreIndex
+from llama_index.core.llms import (
+    ChatMessage,
+    ChatResponse,
+    CompletionResponse,
+    LLMMetadata,
+    MockLLM,
+)
 from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
 from app.ingest import build_index, split
 from app.loaders import TECHNICAL_KEYS, doc_id, load_folder, load_text, make_document
+from app.rag import RagEngine, access_filter, format_source
 
 EXEMPLE = Path(__file__).resolve().parent.parent / "documents" / "exemple_guide_interne.md"
 
@@ -137,3 +145,153 @@ def test_header_path_stays_out_of_embed_text():
     assert "header_path" not in document.excluded_embed_metadata_keys
     assert "header_path" not in premier.get_content(metadata_mode=MetadataMode.EMBED)
     assert "header_path" not in premier.get_content(metadata_mode=MetadataMode.LLM)
+
+
+class SpyLLM(MockLLM):
+    """LLM espion : garde les prompts reçus."""
+
+    prompts: list[str] = []
+
+    def complete(self, prompt, **kwargs):
+        self.prompts.append(prompt)
+        return CompletionResponse(text="Réponse.")
+
+    def chat(self, messages, **kwargs):
+        self.prompts.append("\n".join(m.content or "" for m in messages))
+        return ChatResponse(message=ChatMessage(role="assistant", content="Réponse."))
+
+
+@pytest.fixture
+def spy_llm(mock_models):
+    Settings.llm = SpyLLM()
+    return Settings.llm
+
+
+def test_answer_contains_sources(engine, alice):
+    reponse = engine.ask("Combien de jours de télétravail ?", alice)
+
+    assert reponse.sources == ["pub.txt (score 1.00)"]
+    assert reponse.contexts == ["Télétravail : 3 jours."]
+
+
+def test_below_threshold_answers_not_found_without_llm(engine, alice, spy_llm, monkeypatch):
+    monkeypatch.setattr(config, "SIMILARITY_CUTOFF", 1.1)
+    # Même la synthèse ne démarre pas : on répond avant d'appeler LlamaIndex.
+    from llama_index.core.query_engine import RetrieverQueryEngine
+
+    def interdit(*args, **kwargs):
+        raise AssertionError("aucune synthèse sans extrait")
+
+    monkeypatch.setattr(RetrieverQueryEngine, "synthesize", interdit)
+    reponse = engine.ask("Quelle est la capitale du Pérou ?", alice)
+
+    assert reponse.text == config.NOT_FOUND
+    assert reponse.sources == [] and reponse.contexts == []
+    assert spy_llm.prompts == []
+
+
+def test_our_prompt_reaches_the_llm(engine, alice, spy_llm):
+    engine.ask("Combien de jours de télétravail ?", alice)
+
+    [prompt] = spy_llm.prompts
+    assert config.SYSTEM_PROMPT in prompt
+    assert "Télétravail : 3 jours." in prompt
+    assert "Combien de jours de télétravail ?" in prompt
+
+
+def test_empty_question_or_no_document_answers_not_found(
+    engine, alice, spy_llm, memory_backend, monkeypatch
+):
+    assert engine.ask("  ", alice).text == config.NOT_FOUND
+    monkeypatch.setattr("app.ingest.load_all", lambda: [])
+    vide = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    assert vide.ask("Télétravail ?", alice).text == config.NOT_FOUND
+    assert spy_llm.prompts == []
+
+
+def test_access_filter_uses_user_levels(david):
+    [filtre] = access_filter(david).filters
+    assert filtre.key == "niveau"
+    assert filtre.value == list(david.niveaux)
+    assert filtre.operator.value == "in"
+
+
+def test_format_source():
+    complet = {"source": "a.pdf", "page": 3, "section": "Congés", "onglet": "T1", "ligne": 4}
+    attendu = "a.pdf, p. 3, Congés, onglet T1, ligne 4 (score 0.62)"
+    assert format_source(complet, 0.62) == attendu
+    assert format_source({"source": "a.md"}) == "a.md"
+
+
+def test_sources_are_deduplicated(mock_models, memory_backend, alice, monkeypatch):
+    documents = [
+        make_document(f"Texte {i}.", (i,), source="a.txt", niveau="public") for i in range(2)
+    ]
+    monkeypatch.setattr("app.ingest.load_all", lambda: documents)
+    moteur = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    reponse = moteur.ask("Texte ?", alice)
+
+    assert len(reponse.contexts) == 2
+    assert reponse.sources == ["a.txt (score 1.00)"]
+
+
+def test_best_score_is_kept_per_source(engine, alice, monkeypatch):
+    """Deux extraits du même fichier à des scores différents : une seule ligne."""
+    from llama_index.core.query_engine import RetrieverQueryEngine
+    from llama_index.core.schema import NodeWithScore, TextNode
+
+    noeuds = [
+        NodeWithScore(node=TextNode(text=t, metadata={"source": "a.md"}), score=s)
+        for t, s in (("un", 0.7), ("deux", 0.5))
+    ]
+    monkeypatch.setattr(RetrieverQueryEngine, "retrieve", lambda self, requete: noeuds)
+    reponse = engine.ask("Question ?", alice)
+
+    assert reponse.sources == ["a.md (score 0.70)"]
+    assert reponse.contexts == ["un", "deux"]
+
+
+@pytest.mark.parametrize(
+    "brut",
+    [f"« {config.NOT_FOUND} »", f"«\u00a0{config.NOT_FOUND}\u00a0»", f"**{config.NOT_FOUND}**",
+     f"“{config.NOT_FOUND}”", "Empty Response"],
+)
+def test_llm_not_found_is_normalized_without_sources(engine, alice, monkeypatch, brut):
+    from llama_index.core.query_engine import RetrieverQueryEngine
+
+    monkeypatch.setattr(RetrieverQueryEngine, "synthesize", lambda *a, **k: brut)
+    reponse = engine.ask("Télétravail ?", alice)
+
+    assert reponse.text == config.NOT_FOUND
+    assert reponse.sources == [] and reponse.contexts == []
+
+
+def test_multiline_chunk_reaches_the_llm_intact(mock_models, memory_backend, alice, monkeypatch,
+                                                spy_llm):
+    texte = "L'accès : « x ».\nLigne 2"
+    document = make_document(texte, ("m",), source="m.txt", niveau="public")
+    monkeypatch.setattr("app.ingest.load_all", lambda: [document])
+    moteur = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    moteur.ask("Accès ?", alice)
+
+    [prompt] = spy_llm.prompts
+    assert texte in prompt
+
+
+def test_overflow_keeps_our_instructions(mock_models, memory_backend, alice, monkeypatch, spy_llm):
+    """Extraits trop longs : plusieurs appels au LLM, tous avec nos consignes."""
+    monkeypatch.setattr(type(spy_llm), "metadata", property(
+        lambda self: LLMMetadata(context_window=1000, num_output=100)))
+    documents = [make_document("mot " * 240, (i,), source=f"{i}.txt", niveau="public")
+                 for i in range(8)]
+    monkeypatch.setattr("app.ingest.load_all", lambda: documents)
+    monkeypatch.setattr(config, "TOP_K", 8)
+    RagEngine(reindex=True, configure_models=False, backend=memory_backend).ask("Mot ?", alice)
+
+    assert len(spy_llm.prompts) > 1
+    assert all(config.SYSTEM_PROMPT in prompt for prompt in spy_llm.prompts)
+
+
+def test_top_k_is_respected(engine, david, monkeypatch):
+    monkeypatch.setattr(config, "TOP_K", 1)
+    assert len(engine.ask("Télétravail ?", david).contexts) == 1

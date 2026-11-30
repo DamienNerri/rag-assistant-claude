@@ -1,0 +1,119 @@
+"""Moteur RAG : recherche filtrée par les droits, seuil de similarité, puis réponse du LLM.
+
+Le filtre de droits est appliqué par la base vectorielle PENDANT la recherche : un chunk
+interdit n'est jamais renvoyé, donc il ne peut jamais atteindre le LLM. Demander au LLM
+de « ne pas révéler » un contenu ne protégerait de rien.
+"""
+
+from dataclasses import dataclass, field
+
+from llama_index.core import PromptTemplate, QueryBundle, Settings
+from llama_index.core.postprocessor import SimilarityPostprocessor
+from llama_index.core.response_synthesizers import ResponseMode
+from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
+
+from app import config
+from app.access import User
+from app.ingest import build_index
+from app.models import get_embed_model, get_llm
+
+# Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
+# garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
+QA_PROMPT = PromptTemplate(
+    config.SYSTEM_PROMPT
+    + "\n\nExtraits :\n---------------------\n{context_str}\n---------------------\n"
+    "Question : {query_str}\nRéponse : "
+)
+# Utilisé seulement si les extraits débordent du contexte : sans lui, LlamaIndex
+# prendrait son gabarit anglais, sans nos consignes.
+REFINE_PROMPT = PromptTemplate(
+    config.SYSTEM_PROMPT
+    + "\n\nRéponse provisoire : {existing_answer}\n\nAutres extraits :\n"
+    "---------------------\n{context_msg}\n---------------------\n"
+    "Question : {query_str}\nRéponse complétée : "
+)
+# Ce que le LLM peut mettre autour de NOT_FOUND (guillemets, gras, espaces insécables).
+HABILLAGE = " \t\n\u00a0\u202f«»“”\"'*."
+
+
+@dataclass
+class Answer:
+    text: str
+    sources: list[str] = field(default_factory=list)
+    contexts: list[str] = field(default_factory=list)
+
+
+def format_source(metadata: dict, score: float | None = None) -> str:
+    """« fichier, p. N, section, onglet X, ligne N (score 0.62) », selon ce qui est présent."""
+    parties = [str(metadata.get("source", "source inconnue"))]
+    for cle, gabarit in (
+        ("page", "p. {}"),
+        ("section", "{}"),
+        ("onglet", "onglet {}"),
+        ("ligne", "ligne {}"),
+    ):
+        valeur = metadata.get(cle)
+        if valeur not in (None, ""):
+            parties.append(gabarit.format(valeur))
+    texte = ", ".join(parties)
+    return texte if score is None else f"{texte} (score {score:.2f})"
+
+
+def access_filter(user: User) -> MetadataFilters:
+    """Filtre appliqué par la base vectorielle : seuls les niveaux de l'utilisateur."""
+    return MetadataFilters(
+        filters=[
+            MetadataFilter(key="niveau", value=list(user.niveaux), operator=FilterOperator.IN)
+        ]
+    )
+
+
+class RagEngine:
+    """Index vectoriel + LLM. Les droits sont appliqués à chaque question."""
+
+    def __init__(self, reindex: bool = False, configure_models: bool = True, backend=None):
+        if configure_models:
+            Settings.llm = get_llm()
+            Settings.embed_model = get_embed_model()
+        self.index = build_index(
+            reindex=reindex, backend=backend, embed_model=Settings.embed_model
+        )
+
+    def ask(self, question: str, user: User) -> Answer:
+        """Répond à partir des seuls extraits accessibles à `user` et au-dessus du seuil."""
+        # Sans aucun niveau, pas de recherche du tout : un filtre vide ne doit rien ouvrir.
+        if self.index is None or not user.niveaux or not question.strip():
+            return Answer(config.NOT_FOUND)
+
+        moteur = self.index.as_query_engine(
+            llm=Settings.llm,
+            similarity_top_k=config.TOP_K,
+            filters=access_filter(user),
+            node_postprocessors=[
+                SimilarityPostprocessor(similarity_cutoff=config.SIMILARITY_CUTOFF)
+            ],
+            text_qa_template=QA_PROMPT,
+            refine_template=REFINE_PROMPT,
+            # Pas SIMPLE_SUMMARIZE : il envoie les extraits comme une liste Python.
+            response_mode=ResponseMode.COMPACT,
+        )
+        requete = QueryBundle(question)
+        noeuds = moteur.retrieve(requete)
+        if not noeuds:
+            return Answer(config.NOT_FOUND)  # sans appeler le LLM
+
+        reponse = moteur.synthesize(requete, noeuds)
+        texte = str(reponse).strip()
+        # Message introuvable (même habillé par le LLM) ou réponse vide, que LlamaIndex
+        # remplace par « Empty Response » : message exact, sans sources.
+        if texte.strip(HABILLAGE) in (config.NOT_FOUND.rstrip("."), "", "Empty Response"):
+            return Answer(config.NOT_FOUND)
+        # Une ligne par source, avec son meilleur score (extraits triés par score).
+        sources = {}
+        for n in noeuds:
+            sources.setdefault(format_source(n.node.metadata), n)
+        return Answer(
+            text=texte,
+            sources=[format_source(n.node.metadata, n.score) for n in sources.values()],
+            contexts=[n.node.get_content() for n in noeuds],
+        )
