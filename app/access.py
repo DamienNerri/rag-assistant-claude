@@ -10,6 +10,7 @@ En entreprise, les utilisateurs et leurs groupes viendraient de l'annuaire
 """
 
 import json
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -35,14 +36,29 @@ def _rules() -> dict:
         return json.load(fichier)
 
 
+def _nom_normalise(chemin: str) -> str:
+    """Nom de base comparable : ni la casse ni l'encodage Unicode (macOS) ne comptent."""
+    return unicodedata.normalize("NFC", Path(chemin).name).casefold()
+
+
+@lru_cache(maxsize=1)
+def _niveaux() -> dict[str, str]:
+    """Niveau par nom normalisé ; refuse deux écritures du même nom à des niveaux différents."""
+    niveaux = {}
+    for nom, niveau in _rules()["documents"].items():
+        if niveaux.setdefault(_nom_normalise(nom), niveau) != niveau:
+            raise ValueError(f"{config.ACCESS_FILE} : deux niveaux différents pour {nom!r}")
+    return niveaux
+
+
 def niveau_document(nom_fichier: str) -> str:
     """Niveau d'un document ; niveau par défaut s'il n'est pas listé.
 
     On ne garde que le nom de base : « documents/procedure_arrivee.docx » a le même
-    niveau que « procedure_arrivee.docx », quel que soit le chemin passé.
+    niveau que « procedure_arrivee.docx », quel que soit le chemin passé. De même pour
+    « Procedure_Arrivee.DOCX » : sinon il retomberait au niveau par défaut, public.
     """
-    regles = _rules()
-    return regles["documents"].get(Path(nom_fichier).name, regles["niveau_par_defaut"])
+    return _niveaux().get(_nom_normalise(nom_fichier), _rules()["niveau_par_defaut"])
 
 
 def niveau_sql() -> str:

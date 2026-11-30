@@ -12,8 +12,10 @@ from app.rag import RagEngine
 @pytest.fixture(autouse=True)
 def vider_cache():
     access._rules.cache_clear()
+    access._niveaux.cache_clear()
     yield
     access._rules.cache_clear()
+    access._niveaux.cache_clear()
 
 
 def test_users_and_levels():
@@ -30,6 +32,30 @@ def test_users_and_levels():
     assert access.niveau_document("documents/procedure_arrivee.docx") == "rh"
     assert access.niveau_document("/abs/documents/procedure_arrivee.docx") == "rh"
     assert access.niveau_sql() == "public"
+
+
+def _regles(tmp_path, monkeypatch, documents):
+    fichier = tmp_path / "acces.json"
+    fichier.write_text(
+        json.dumps({"niveau_par_defaut": "public", "documents": documents}), encoding="utf-8"
+    )
+    monkeypatch.setattr(config, "ACCESS_FILE", str(fichier))
+    access._rules.cache_clear()
+    access._niveaux.cache_clear()
+
+
+def test_level_ignores_case_and_unicode_form(tmp_path, monkeypatch):
+    """Un nom écrit autrement ne doit pas faire retomber un document au niveau public."""
+    assert access.niveau_document("Procedure_Arrivee.DOCX") == "rh"
+    _regles(tmp_path, monkeypatch, {"Conge\u0301s.DOCX": "rh"})
+    assert access.niveau_document("cong\u00e9s.docx") == "rh"
+    assert access.niveau_document("conge\u0301s.docx") == "rh"
+
+
+def test_conflicting_levels_for_one_name_are_refused(tmp_path, monkeypatch):
+    _regles(tmp_path, monkeypatch, {"Paie.docx": "rh", "paie.docx": "public"})
+    with pytest.raises(ValueError, match="deux niveaux différents"):
+        access.niveau_document("Paie.docx")
 
 
 def test_user_is_frozen():

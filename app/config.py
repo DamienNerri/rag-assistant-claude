@@ -82,6 +82,8 @@ ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")
 # --- RAG ---------------------------------------------------------------------
 CHUNK_SIZE = _int("CHUNK_SIZE", 256)
 CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)
+# Titre de section recopié dans les métadonnées : au-delà, il dépasserait CHUNK_SIZE
+SECTION_MAX_CHARS = _int("SECTION_MAX_CHARS", 120)
 TOP_K = _int("TOP_K", 3)
 SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.45)
 
