@@ -45,8 +45,13 @@ def hachage_factice() -> str:
 
 
 def _comptes() -> dict[str, str]:
+    """Comptes actifs : tout ce qui n'est pas un hachage Argon2 compte comme désactivé."""
     with Path(config.ACCOUNTS_FILE).open(encoding="utf-8") as fichier:
-        return json.load(fichier)
+        comptes = json.load(fichier)
+    return {
+        login: hachage for login, hachage in comptes.items()
+        if isinstance(hachage, str) and hachage.startswith("$argon2id$")
+    }
 
 
 def check_password(login: str, password: str) -> bool:
@@ -57,7 +62,7 @@ def check_password(login: str, password: str) -> bool:
             correct = _hacheur.verify(password, attendu or hachage_factice())
     except (PwdlibError, UnicodeError):
         return False
-    return correct and bool(attendu)  # un hachage vide (compte désactivé) n'ouvre rien
+    return correct and bool(attendu)
 
 
 def compte_actif(login: str) -> bool:

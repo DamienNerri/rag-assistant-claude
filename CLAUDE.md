@@ -34,6 +34,13 @@ rm -f data/helpdesk.db   # le script ne s'applique qu'à une base vide
 sqlite3 data/helpdesk.db < data/helpdesk.sql
 ```
 
+API (avec `JWT_SECRET` dans `.env`), puis http://localhost:8000/docs :
+
+```bash
+uvicorn app.api:app --reload
+python -m scripts.creer_comptes   # régénère comptes.json
+```
+
 Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine) :
 
 ```bash

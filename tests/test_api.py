@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import api, config
+from app import api, auth, config
 from app.audit import JOURNAL, AuditLog
 from app.rag import Answer
 from tests.test_agents import appel, modele
@@ -162,7 +162,7 @@ def test_jeton_refuse(client, audit, moteur, methode, chemin, mauvais):
 @pytest.mark.parametrize("chemin", ["/ask", "/chat"])
 @pytest.mark.parametrize("question", [
     "", "x" * (config.QUESTION_MIN_CHARS - 1), "  a  ", "x" * (config.QUESTION_MAX_CHARS + 1),
-    None, 3, ["abc"], "\u200b" * 50, "abc\x00", "abc\ud800",
+    None, 3, ["abc"], "\u200b" * 50, "a    b", "abc\x00", "abc\ud800",
 ])
 def test_question_invalide(client, audit, moteur, chemin, question):
     entetes = {**connecter(client, "alice"), "Content-Type": "application/json"}
@@ -191,10 +191,17 @@ def test_422_ne_montre_jamais_le_mot_de_passe(client, envoi):
     assert "motdepasse-secret" not in reponse.text and "_max_size" not in reponse.text
 
 
-def test_compte_retire_jeton_refuse(client, monkeypatch, tmp_path):
+def test_hachage_factice_calcule_au_demarrage(moteur, audit):
+    auth.hachage_factice.cache_clear()
+    with TestClient(api.create_app(moteur, audit, modele(), FakeNotion())):
+        assert auth.hachage_factice.cache_info().currsize == 1
+
+
+@pytest.mark.parametrize("contenu", ['{"alice": "", "david": "x"}', '{"alice": "x"}', "{}"])
+def test_compte_retire_jeton_refuse(client, monkeypatch, tmp_path, contenu):
     entetes = connecter(client, "alice")
     fichier = tmp_path / "comptes.json"
-    fichier.write_text('{"alice": "", "david": "x"}', encoding="utf-8")
+    fichier.write_text(contenu, encoding="utf-8")
     monkeypatch.setattr(config, "ACCOUNTS_FILE", str(fichier))
     assert client.get("/me", headers=entetes).status_code == 401
 

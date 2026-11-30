@@ -73,3 +73,14 @@ def test_qdrant_host_port_invalide(url):
 def test_qdrant_host_port_sans_port_ni_crochets_ipv6():
     assert config.qdrant_host_port("qdrant") == ("qdrant", 6333)
     assert config.qdrant_host_port("[::1]:6333") == ("::1", 6333)
+
+
+@pytest.mark.parametrize("valeur", ["0", "-1", "1441"])
+def test_token_minutes_borne(monkeypatch, valeur):
+    monkeypatch.setenv("TOKEN_MINUTES", valeur)
+    try:
+        with pytest.raises(ValueError, match="TOKEN_MINUTES"):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)

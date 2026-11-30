@@ -68,7 +68,9 @@ def test_compte_inconnu_verifie_quand_meme_un_hachage(monkeypatch):
         auth.hachage_factice.cache_clear()
 
 
-@pytest.mark.parametrize("hachage", ['"alice-demo-2026"', '""', "null"])
+@pytest.mark.parametrize("hachage", [
+    '"alice-demo-2026"', '""', "null", "1", "true", '["a"]', '"$argon2id$tronque"',
+])
 def test_hachage_vide_ou_illisible_refuse(monkeypatch, tmp_path, hachage):
     """Même si le mot de passe est celui du hachage factice."""
     fichier = tmp_path / "comptes.json"
@@ -80,10 +82,14 @@ def test_hachage_vide_ou_illisible_refuse(monkeypatch, tmp_path, hachage):
         assert check_password("alice", mot_de_passe) is False
 
 
-def test_hachage_factice_imprevisible():
-    premier = auth.hachage_factice()
+def test_hachage_factice_imprevisible(monkeypatch):
+    haches = []
+    monkeypatch.setattr(auth, "hacher", lambda texte: haches.append(texte) or "x")
+    for _ in range(2):
+        auth.hachage_factice.cache_clear()
+        auth.hachage_factice()
     auth.hachage_factice.cache_clear()
-    assert auth.hachage_factice() != premier
+    assert len(set(haches)) == 2 and all(len(t) >= 32 for t in haches)
 
 
 def test_verifications_plafonnees(monkeypatch):
