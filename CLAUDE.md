@@ -26,6 +26,9 @@ ruff check .
 pytest -q
 ```
 
+Pour livrer un ticket : `/ship TKT-<n>` (skill du dépôt, `.claude/skills/ship/SKILL.md`). Elle vérifie,
+fait relire le diff, écrit le journal, ouvre la PR et suit la CI jusqu'au vert, sans jamais merger.
+
 Il n'y a pas d'étape de build : `ruff check .` et `pytest -q` suffisent (ce sont celles de la CI).
 
 ## Conventions
