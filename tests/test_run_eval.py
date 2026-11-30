@@ -141,15 +141,15 @@ def test_moyennes_refus_manque():
 def test_moyennes_juge_en_panne():
     # Refus à tort : context_precision vaut 0 sans appeler le juge, pas une note du juge.
     df = _df(
-        ["r1", "r2", "r3", SANS_REPONSE],
-        ["bon", "bon", config.NOT_FOUND, config.NOT_FOUND],
-        [math.nan] * 4,
+        ["r1", "r2", "r3", "r4", SANS_REPONSE],
+        ["bon", "bon", config.NOT_FOUND, config.NOT_FOUND, config.NOT_FOUND],
+        [math.nan] * 5,
     )
-    df.loc[2, "context_precision"] = 0.0
+    df.loc[2:3, "context_precision"] = 0.0
     scores, manquantes = run_eval.moyennes(df)
     assert set(scores) == {"refus_corrects", "refus_a_tort"}
     assert manquantes["context_precision"] == 2
-    assert manquantes["faithfulness"] == 3
+    assert manquantes["faithfulness"] == 4
 
 
 @pytest.mark.parametrize(("notees", "compte"), [(1, False), (2, True), (4, True)])
@@ -157,6 +157,13 @@ def test_moyennes_panne_en_cours_de_calcul(notees, compte):
     # Ollama tombe après `notees` questions sur 4 : il en faut au moins la moitié.
     df = _df(["r"] * 4, ["bon"] * 4, [1.0] * notees + [math.nan] * (4 - notees))
     assert ("faithfulness" in run_eval.moyennes(df)[0]) is compte
+
+
+def test_moyennes_sans_reponse_notable():
+    # Aucune réponse n'a d'extrait : la question sans réponse ne prouve pas que le juge marche.
+    n = config.NOT_FOUND
+    df = _df(["r1", "r2", SANS_REPONSE], [n, n, "inventé"], [0.0, 0.0, 1.0])
+    assert not set(run_eval.METRIQUES) & set(run_eval.moyennes(df)[0])
 
 
 def test_moyennes_sans_question_sans_reponse():
