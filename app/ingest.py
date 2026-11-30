@@ -8,7 +8,7 @@ mêmes points au lieu d'en créer de nouveaux.
 
 import uuid
 
-from llama_index.core import Settings, StorageContext, VectorStoreIndex
+from llama_index.core import StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import MarkdownNodeParser, SentenceSplitter
 from llama_index.core.schema import NodeRelationship
 
@@ -37,10 +37,18 @@ def split(documents):
     sections = []
     for document in documents:
         if document.metadata.get("source", "").lower().endswith(".md"):
-            # MarkdownNodeParser numérote chaque section 0 : on donne nous-mêmes à la
-            # k-ième section un identifiant stable et unique.
+            # MarkdownNodeParser donne aux sections un UUID aléatoire : on donne
+            # nous-mêmes à la k-ième section un identifiant stable.
             for k, section in enumerate(markdown.get_nodes_from_documents([document])):
                 section.id_ = _stable_id(k, document)
+                # Le chemin des titres est déjà dans le texte : hors embedding et LLM.
+                # Nouvelles listes : celles du document ne doivent pas être modifiées.
+                section.excluded_embed_metadata_keys = [
+                    *section.excluded_embed_metadata_keys, "header_path"
+                ]
+                section.excluded_llm_metadata_keys = [
+                    *section.excluded_llm_metadata_keys, "header_path"
+                ]
                 sections.append(section)
         else:
             sections.append(document)
@@ -55,18 +63,14 @@ def split(documents):
     return nodes
 
 
-def _embed_model():
-    """Modèle d'embeddings déjà réglé (faux modèle des tests), sinon celui du projet."""
-    return Settings._embed_model or get_embed_model()
-
-
-def build_index(reindex: bool = False, backend=None):
+def build_index(reindex: bool = False, backend=None, embed_model=None):
     """Charge l'index existant, ou (ré)indexe tous les documents de DOCUMENTS_DIR.
 
-    Renvoie None s'il n'y a aucun document à indexer.
+    Sans `embed_model`, on prend celui du projet (Ollama, local) ; les tests passent
+    un faux modèle. Renvoie None s'il n'y a aucun document à indexer.
     """
     backend = backend or get_backend()
-    embed_model = _embed_model()
+    embed_model = embed_model or get_embed_model()
     if backend.exists() and not reindex:
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 

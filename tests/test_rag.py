@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from llama_index.core import StorageContext, VectorStoreIndex
 from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
@@ -89,9 +90,10 @@ def test_technical_metadata_stays_out_of_embed_and_llm_text():
 
 
 def test_reindex_does_not_create_duplicates(mock_models, memory_backend, dossier_exemple):
-    assert build_index(reindex=True, backend=memory_backend) is not None
+    embed = mock_models.embed_model
+    assert build_index(reindex=True, backend=memory_backend, embed_model=embed) is not None
     premier = _nb_points(memory_backend)
-    build_index(reindex=True, backend=memory_backend)
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
 
     assert premier == 5
     assert _nb_points(memory_backend) == premier
@@ -100,10 +102,10 @@ def test_reindex_does_not_create_duplicates(mock_models, memory_backend, dossier
 def test_build_index_loads_existing_index_without_reindexing(
     mock_models, memory_backend, dossier_exemple, capsys
 ):
-    build_index(reindex=True, backend=memory_backend)
+    build_index(reindex=True, backend=memory_backend, embed_model=mock_models.embed_model)
     capsys.readouterr()
 
-    assert build_index(backend=memory_backend) is not None
+    assert build_index(backend=memory_backend, embed_model=mock_models.embed_model) is not None
     assert "chunks indexés" not in capsys.readouterr().out
     assert _nb_points(memory_backend) == 5
 
@@ -113,4 +115,25 @@ def test_build_index_without_documents_returns_none(
 ):
     monkeypatch.setattr(config, "DOCUMENTS_DIR", str(tmp_path))
 
-    assert build_index(reindex=True, backend=memory_backend) is None
+    embed = mock_models.embed_model
+    assert build_index(reindex=True, backend=memory_backend, embed_model=embed) is None
+
+
+def test_stable_ids_overwrite_points_without_reset(mock_models, memory_backend):
+    """Même sans reset(), indexer deux fois les mêmes chunks écrase les mêmes points."""
+    for _ in range(2):
+        contexte = StorageContext.from_defaults(vector_store=memory_backend.store())
+        VectorStoreIndex(
+            split(load_text(EXEMPLE)), storage_context=contexte, embed_model=mock_models.embed_model
+        )
+
+    assert _nb_points(memory_backend) == 5
+
+
+def test_header_path_stays_out_of_embed_text():
+    [document] = load_text(EXEMPLE)
+    [premier, *_] = split([document])
+
+    assert "header_path" not in document.excluded_embed_metadata_keys
+    assert "header_path" not in premier.get_content(metadata_mode=MetadataMode.EMBED)
+    assert "header_path" not in premier.get_content(metadata_mode=MetadataMode.LLM)

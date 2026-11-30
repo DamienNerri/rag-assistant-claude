@@ -39,7 +39,7 @@ def make_document(text: str, id_parts: tuple, **metadata) -> Document:
 def load_text(path: Path) -> list[Document]:
     """Fichier .md ou .txt : un document, ou aucun si le fichier est vide."""
     path = Path(path)
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")  # -sig : retire un éventuel BOM
     if not text.strip():
         return []
     return [
