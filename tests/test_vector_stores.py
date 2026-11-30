@@ -158,7 +158,7 @@ def test_caractere_nul_retire_avant_ecriture():
     assert ligne.text == "ab"
     assert ligne.metadata_["niveau"] == "rh" and ligne.metadata_["page"] == 3
     assert ligne.metadata_["header_path"] == "/Titre/"
-    assert noeud.text == "a\x00b"
+    assert noeud.text == "a\x00b" and noeud.metadata["header_path"] == "/Ti\x00tre/"
 
 
 def test_base_inconnue_et_qdrant(monkeypatch):
