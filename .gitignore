@@ -15,6 +15,7 @@ data/*
 !data/.gitkeep
 # Script de la base helpdesk fictive (la base .db, elle, reste ignorée)
 !data/helpdesk.sql
+!data/suivi_clients_notion.csv
 qdrant_storage/
 pgdata/
 mlruns/
