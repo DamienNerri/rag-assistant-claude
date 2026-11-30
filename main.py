@@ -1,7 +1,6 @@
 """Ligne de commande : python main.py -u alice [--reindex] [--agent] [-q "question"]."""
 
 import argparse
-import importlib
 import sys
 
 from app.access import UnknownUserError, get_user
@@ -45,26 +44,20 @@ def main(argv=None) -> int:
         return 1
     print(f"Connecté en tant que {user.login} ({user.role}), niveaux : {', '.join(user.niveaux)}")
 
-    if args.agent:
-        # Importés seulement ici : sans --agent, le programme tourne sans eux.
-        try:
-            importlib.import_module("app.agents")
-            importlib.import_module("app.audit")
-        except ModuleNotFoundError as erreur:
-            if erreur.name not in ("app.agents", "app.audit"):
-                raise  # une dépendance manque : ne pas le masquer
-            print("Le mode --agent n'est pas encore disponible (TP 8).")
-            return 1
-        # L'orchestrateur sera branché ici au TP 8.
-        print("Le mode --agent n'est pas encore branché (TP 8).")
-        return 1
-
     from app.rag import RagEngine  # import lourd : inutile si l'utilisateur est refusé
 
     moteur = RagEngine(reindex=args.reindex)
 
+    if args.agent:
+        # Importés seulement ici : sans --agent, le programme tourne sans eux.
+        from app.agents import Orchestrator
+        from app.audit import AuditLog
+
+        orchestrateur = Orchestrator(moteur, user, AuditLog())
+        print(f"Agents disponibles : {', '.join(orchestrateur.tool_names)}")
+
     def repondre(question: str) -> None:
-        _afficher(moteur.ask(question, user))
+        _afficher(orchestrateur.ask(question) if args.agent else moteur.ask(question, user))
 
     if args.question is not None:
         repondre(args.question)

@@ -100,6 +100,30 @@ SYSTEM_PROMPT = (
     "Réponds en français, de façon concise."
 )
 
+# --- Agents ------------------------------------------------------------------
+# Nombre maximal d'étapes d'un agent : un petit modèle peut boucler sur un outil
+AGENT_MAX_STEPS = _int("AGENT_MAX_STEPS", 12)
+SOURCE_CLIENTS = "Base clients Notion"
+
+# Étapes positives seulement : une consigne comme « si aucun agent ne peut répondre, dis
+# que… » est recopiée telle quelle par un petit modèle, même quand un agent a répondu.
+# En anglais : mesuré sur mistral, une consigne en français lui fait écrire l'appel d'outil
+# en texte (0 appel sur 4, contre 4 sur 4). Le modèle ne fait que choisir un outil ;
+# les réponses, elles, viennent du code ou du RAG, en français.
+ORCHESTRATOR_PROMPT = (
+    "You are a router. Call exactly one tool to answer the user's question. "
+    "Use calculer only for arithmetic on numbers given in the question."
+)
+DOCUMENTS_PROMPT = "Call rechercher_documents with the user's question."
+CLIENTS_PROMPT = (
+    "Call rechercher_clients exactly once. Fill only the criteria given in the question. "
+    "licence_payee is 'Non' for unpaid licences and 'Oui' for paid ones."
+)
+AUDIT_PROMPT = (
+    "Call exactly one tool. To know who used or consulted data, call consultations with the "
+    "agent: clients, documents or audit. To count questions, call statistiques_questions."
+)
+
 
 def qdrant_host_port(url: str | None = None) -> tuple[str, int]:
     """Renvoie (hôte, port) à partir de « http://hote:port » ou de « hote:port ».
