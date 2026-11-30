@@ -75,6 +75,8 @@ OCR_LANG = _str("OCR_LANG", "fra")
 DATABASE_URL = _str("DATABASE_URL")
 NOTION_TOKEN = _str("NOTION_TOKEN")
 NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
+# Journal d'audit : qui a demandé quoi, et quand (base SQL)
+AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
 
 # --- Droits ------------------------------------------------------------------
 ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")

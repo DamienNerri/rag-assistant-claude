@@ -53,7 +53,9 @@ def test_boucle_interactive(monkeypatch, fin):
     assert FauxMoteur.dernier.questions == [("Une question", "alice")]
 
 
-def test_agent_pas_encore_disponible(capsys):
+def test_agent_pas_encore_disponible(capsys, monkeypatch):
+    # app.audit existe depuis TKT-11 (et test_audit l'importe) : on repart sans lui.
+    monkeypatch.delitem(sys.modules, "app.audit", raising=False)
     assert main.main(["-u", "alice", "--agent", "-q", "x"]) == 1
     assert "pas encore disponible" in capsys.readouterr().out
     assert "app.agents" not in sys.modules and "app.audit" not in sys.modules

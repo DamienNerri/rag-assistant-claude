@@ -74,6 +74,11 @@ def get_user(login: str) -> User:
     return User(login=login, role=fiche["role"], niveaux=tuple(fiche["niveaux"]))
 
 
+def agents_connus() -> tuple[str, ...]:
+    """Noms des agents définis dans les règles d'accès."""
+    return tuple(_rules()["agents"])
+
+
 def peut_utiliser(user: User, agent: str) -> bool:
     """Vrai si l'utilisateur a le niveau requis par l'agent (TP 8).
 
