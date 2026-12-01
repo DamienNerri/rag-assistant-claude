@@ -14,6 +14,7 @@ refus_corrects (questions sans réponse refusées) et refus_a_tort (avec répons
 Les scores sont indicatifs : le juge est un petit modèle local, qui se note lui-même. Deux
 runs dont le nombre de notes manquantes (<métrique>_missing) diffère se comparent mal, et rien
 n'est journalisé si le juge n'a pas noté au moins la moitié des réponses sur une métrique.
+Ragas ne vérifie pas les verdicts : une note présente peut venir d'un jugement partiel.
 Une réponse refusée à tort perd ses extraits : elle compte aussi comme une faute de recherche.
 
 ATTENTION : david voit tous les niveaux, donc results.csv et son artefact MLflow contiennent

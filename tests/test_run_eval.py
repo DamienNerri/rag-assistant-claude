@@ -193,9 +193,17 @@ def test_evaluer_passe_le_juge_local_et_les_delais(monkeypatch):
     assert recu["metrics"][1].strictness == 1
     consigne = recu["metrics"][0].nli_statements_prompt.to_string()
     assert run_eval.FORMAT_FAITHFULNESS in consigne and "$defs" not in consigne
+    # Clés lues par Ragas, instruction et exemples toujours envoyés au juge
+    for cle in ('"statements": [', '"statement": ', '"reason": ', '"verdict": 0 or 1}'):
+        assert cle in run_eval.FORMAT_FAITHFULNESS
+    assert recu["metrics"][0].nli_statements_prompt.instruction in consigne
+    assert "John is majoring in Biology" in consigne
+    # Une autre instance garde le prompt de Ragas : rien n'est changé au niveau de la classe.
+    assert "$defs" in type(recu["metrics"][0])().nli_statements_prompt.to_string()
     assert recu["embeddings"].embed_documents(["a", "b"]) == [[1.0], [1.0]]
     assert recu["embeddings"].embed_query("a") == [2.0]
     assert (recu["run_config"].timeout, recu["run_config"].max_workers) == (1234, 1)
+    assert recu["run_config"].max_retries == 2
 
 
 def test_journaliser_dans_mlflow(mlflow_temporaire, tmp_path):
