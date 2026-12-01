@@ -191,6 +191,8 @@ def test_evaluer_passe_le_juge_local_et_les_delais(monkeypatch):
     assert recu["dataset"] == "jeu" and recu["llm"] is juge
     assert tuple(m.name for m in recu["metrics"]) == run_eval.METRIQUES
     assert recu["metrics"][1].strictness == 1
+    consigne = recu["metrics"][0].nli_statements_prompt.to_string()
+    assert run_eval.FORMAT_FAITHFULNESS in consigne and "$defs" not in consigne
     assert recu["embeddings"].embed_documents(["a", "b"]) == [[1.0], [1.0]]
     assert recu["embeddings"].embed_query("a") == [2.0]
     assert (recu["run_config"].timeout, recu["run_config"].max_workers) == (1234, 1)

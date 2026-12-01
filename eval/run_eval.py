@@ -37,6 +37,14 @@ RESULTATS = Path(__file__).resolve().parent / "results.csv"
 METRIQUES = ("faithfulness", "answer_relevancy", "context_precision", "context_recall")
 
 
+# Mesuré sur qwen3.5:9b : devant le schéma JSON imbriqué de Ragas, le juge le recopie au lieu
+# de répondre (10 notes de faithfulness perdues sur 14). Ce format plat le remplace.
+FORMAT_FAITHFULNESS = (
+    "Answer with one JSON object and nothing else, in this format: "
+    '{"statements": [{"statement": "...", "reason": "...", "verdict": 0 or 1}]}'
+)
+
+
 def collect_samples(engine, items: list[dict], user):
     """Pose chaque question au RAG et construit le jeu de données Ragas."""
     from ragas import EvaluationDataset, SingleTurnSample
@@ -96,12 +104,14 @@ def evaluer(dataset):
         def embed_query(self, text):
             return modele.get_query_embedding(text)
 
+    fidelite = Faithfulness()
+    fidelite.nli_statements_prompt._generate_output_signature = lambda: FORMAT_FAITHFULNESS
     resultat = evaluate(
         dataset,
         # strictness=1 : à 3 (défaut), trois requêtes partiraient ensemble vers Ollama, et la
         # dernière attendrait les autres dans son propre délai (REQUEST_TIMEOUT).
         metrics=[
-            Faithfulness(), AnswerRelevancy(strictness=1), ContextPrecision(), ContextRecall()
+            fidelite, AnswerRelevancy(strictness=1), ContextPrecision(), ContextRecall()
         ],
         llm=get_chat_model(),
         embeddings=_Embeddings(),
