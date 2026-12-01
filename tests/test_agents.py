@@ -534,7 +534,7 @@ EMBOITES = [{"Client": nom, "Statut": "Actif"}
     # Toutes les occurrences, avec ou sans liaison.
     ("Garage Lemaire et Fils, le garage Lemaire et Fils ?", ["Garage Lemaire Fils"], []),
     ("Garage Lemaire Fils (Garage Lemaire et Fils) ?", ["Garage Lemaire Fils"], []),
-    ("Le garage de M. Lemaire Fils, donc Garage Lemaire Fils ?", ["Garage Lemaire Fils"], []),
+    ("Le garage de Lemaire Fils, donc Garage Lemaire Fils ?", ["Garage Lemaire Fils"], []),
     # Rien d'appliqué : seul le nom demandé est signalé.
     ("Garage Lemaire Fils ?", [""], ["Garage Lemaire Fils"]),
 ])
@@ -552,9 +552,24 @@ def test_noms_emboites(question, noms, oublies):
      "Garage Lemaire & Fils, Garage Lemaire Fils ?", []),
     # Un nom fait de liaisons ne retire rien.
     (["De", "De La"], ["De La"], "De ?", ["De"]),
-    # Le plus long d'abord : « Garage Lemaire Fils » n'est pas entamé par « Garage Lemaire ».
-    (["Garage", "Garage Lemaire", "Lemaire Fils", "Garage Lemaire Fils"],
-     ["Garage Lemaire", "Garage Lemaire Fils"], "Garage Lemaire Fils ?", []),
+    # Le plus long retiré d'abord : il n'est pas entamé par un autre.
+    (["pneus fils", "lemaire pneus", "pneus", "pneus fils lemaire"],
+     ["pneus fils", "lemaire pneus"], "pneus fils lemaire pneus lemaire",
+     ["pneus", "pneus fils lemaire"]),
+    # Une initiale n'est pas une liaison, un mot de liaison final non plus.
+    (["Garage", "Garage M"], ["Garage M"], "Garage M et Garage ?", ["Garage"]),
+    (["Groupe", "Groupe D"], ["Groupe D"], "Groupe D et Groupe ?", ["Groupe"]),
+    (["Maison", "Maison de la"], ["Maison de la"], "Maison de la et Maison ?", ["Maison"]),
+    # Deux clients à une liaison près.
+    (["Hotel Gare", "Hotel de la Gare"], ["Hotel de la Gare"],
+     "Hotel Gare et Hotel de la Gare ?", ["Hotel Gare"]),
+    (["Garage Lemaire Fils", "Garage Lemaire et Fils"], ["Garage Lemaire et Fils"],
+     "Garage Lemaire Fils et Garage Lemaire et Fils ?", ["Garage Lemaire Fils"]),
+    # Un nom long signalé à tort ne cache pas les noms demandés.
+    (["Dupont", "Martin", "Dupont Martin"], ["Martin"], "Dupont et Martin ?",
+     ["Dupont", "Dupont Martin"]),
+    (["Lemaire", "Lemaire Fils"], [""], "Lemaire et le fils Dupont ?",
+     ["Lemaire", "Lemaire Fils"]),
 ])
 def test_noms_emboites_autres_bases(base, noms, question, oublies):
     lignes = [{"Client": nom, "Statut": "Actif"} for nom in base]
@@ -578,6 +593,23 @@ def test_deux_noms_de_bout_en_bout(audit, appliques):
     )
     attendus = [] if len(appliques) == 2 else [f"{OUBLIE} : nom = Cabinet Vasseur."]
     assert oublis_de(orch.ask("Garage Lemaire et Cabinet Vasseur ?").text) == attendus
+
+
+def test_delegation_jetee_apres_lecture_ne_couvre_pas_la_question(monkeypatch):
+    """Lue puis abandonnée : le statut de cette délégation n'est pas couvert."""
+    poser = agents._poser
+
+    def puis_illisible(agent, question):
+        poser(agent, question)
+        raise agents.ReponseIllisibleError
+
+    trace = Trace(question="Les actifs et les résiliés ?")
+    for statut, conduite in (("Résilié", puis_illisible), ("Actif", poser)):
+        monkeypatch.setattr(agents, "_poser", conduite)
+        faux = modele(appel("rechercher_clients", statut=statut))
+        agents.delegate("clients", agents.clients_agent(faux, trace, FakeNotion()), trace)
+    assert len(trace.lectures) == 2
+    assert oublis_de(trace.reponse()) == [f"{OUBLIE} : statut = Résilié."]
 
 
 def test_panne_notion_ne_couvre_pas_la_question(audit, monkeypatch):

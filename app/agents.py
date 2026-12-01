@@ -51,8 +51,8 @@ JOURS = 7
 # Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
 ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
-# Ignorés dans un nom : « Garage Lemaire et Fils » vaut « Garage Lemaire Fils ».
-LIAISONS = frozenset(("et", "de", "du", "des", "d", "la", "le", "les", "l", "m", "mme"))
+# Facultatifs dans un nom : « Garage Lemaire et Fils », « Garage Lemaire Fils ».
+LIAISONS = frozenset(("et", "de", "du", "des", "la", "le", "les"))
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
     "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
@@ -131,17 +131,24 @@ def _debuts(valeur: str) -> list[str]:
     return [mot[: max(4, len(mot) - 2)] for mot in _mots(valeur)]
 
 
-def _sans(mots: list[str], valeur: str) -> list[str]:
-    """Les mots de la question sans la valeur, où qu'elle soit ; les liaisons ne comptent pas."""
-    debuts = [d for mot, d in zip(_mots(valeur), _debuts(valeur), strict=True)
-              if mot not in LIAISONS]
+def _utiles(mots: list[str]) -> list[str]:
+    """Les mots d'un nom sans ses liaisons."""
+    return [m for m in mots if m not in LIAISONS]
+
+
+def _sans(mots: list[str], valeur: str, exact: bool) -> list[str]:
+    """Les mots de la question sans la valeur, où qu'elle soit.
+
+    `exact` : mots à la suite ; sinon une liaison peut manquer ou s'ajouter.
+    """
+    debuts = _debuts(valeur if exact else " ".join(_utiles(_mots(valeur))))
     reste, i = [], 0
     while i < len(mots):
         fin, trouves = i, 0
         while fin < len(mots) and trouves < len(debuts):
             if mots[fin].startswith(debuts[trouves]):
                 trouves += 1
-            elif not trouves or mots[fin] not in LIAISONS:
+            elif exact or not trouves or mots[fin] not in LIAISONS:
                 break
             fin += 1
         if debuts and trouves == len(debuts):
@@ -189,7 +196,10 @@ def _oublies(
             reste = _mots(question)
             plus_longues = [v for v in (*couvertes, *signalees) if mots < set(_mots(v))]
             for autre in sorted(plus_longues, key=lambda v: len(_mots(v)), reverse=True):
-                reste = _sans(reste, autre)
+                # Un nom seulement signalé est peut-être une énumération (« Dupont et Martin »).
+                # Deux noms à une liaison près (« Hotel Gare », « Hotel de la Gare ») aussi.
+                exact = autre not in couvertes or _utiles(_mots(autre)) == _utiles(_mots(valeur))
+                reste = _sans(reste, autre, exact)
             if _dans_la_question(critere, valeur, " ".join(reste)):
                 signalees.append(valeur)
         oublies += [f"{critere} = {v[:CRITERE_MAX]}" for v in valeurs if v in signalees]
