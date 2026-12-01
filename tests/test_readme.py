@@ -71,6 +71,12 @@ def test_chaque_chiffre_vient_du_journal(mesure):
         assert re.search(rf"(?<![\d.]){attendu}(?!\d|\.\d)", normal), f"{nombre} absent"
 
 
+def test_blocs_bash_sans_commentaire():
+    # zsh interactif (Terminal du Mac) n'accepte pas les commentaires : la commande échoue.
+    for bloc in re.findall(r"```bash\n(.*?)```", README, re.S):
+        assert "#" not in bloc
+
+
 def test_tous_les_utilisateurs_et_eux_seuls():
     section = README.split("## 4. ")[1].split("## 5. ")[0]
     logins = [li.split("|")[1].strip() for li in section.splitlines() if li.startswith("| ")][2:]

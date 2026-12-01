@@ -9,7 +9,7 @@ But : montrer que l'assistant répond avec ses sources, que les droits tiennent,
 - Trois sessions sur `/docs` (fenêtre normale, privée, autre navigateur) : alice, chloe et david. `/docs` garde un seul jeton par page.
 - `mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5050`, dans le venv (5000 est souvent pris par AirPlay ; après `python -m eval.run_eval`), onglet [Actions](https://github.com/DamienNerri/rag-assistant-claude/actions) ouvert.
 - Le schéma du [README](../README.md#2-architecture) affiché.
-- La base clients Notion configurée dans `.env` ; sinon, passer directement au plan B pour la minute 2.
+- La base clients Notion configurée dans `.env` ; sinon, passer directement au plan B pour la question de chloe et pour l'audit.
 
 Mots de passe de démo : `<identifiant>-demo-2026`.
 
@@ -43,16 +43,27 @@ Conclure sur la suite logique : déploiement continu sur le cloud du client, ave
 
 ## Plan B : si un service ne répond pas
 
-Captures, faites le 1er décembre 2026 sur l'API locale (Qdrant jetable, faux Notion du dépôt) :
+Captures du 1er décembre 2026 : Swagger sur l'API locale (Qdrant jetable, faux Notion du dépôt), schémas et Actions sur GitHub, MLflow avec le run fait sur la vraie base.
+
+**Minute 0 à 1**
 
 1. ![Schéma de l'indexation, affiché par GitHub](captures/schema-1.png)
 2. ![Schéma du trajet d'une question, affiché par GitHub](captures/schema-2.png)
+
+**Minute 1 à 3**
+
 3. ![alice : télétravail, avec ses sources](captures/alice-teletravail.png)
 4. ![alice : période d'essai introuvable](captures/alice-periode-essai.png)
 5. ![alice : impayés introuvables](captures/alice-impayes.png)
 6. ![chloe : impayés et total](captures/chloe-impayes.png)
+
+**Minute 3 à 4**
+
 7. ![chloe : hors sujet](captures/hors-sujet.png)
 8. ![chloe : question sans réponse](captures/sans-reponse.png)
+
+**Minute 4 à 5**
+
 9. ![david : journal d'audit](captures/david-audit.png)
 10. ![MLflow : scores d'un run](captures/mlflow.png)
 11. ![GitHub Actions : historique de la CI](captures/actions.png)

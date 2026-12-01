@@ -50,7 +50,7 @@ flowchart LR
 | Qdrant ou pgvector | Filtre de droits appliqué pendant la recherche. |
 | Tesseract, pypdf, python-docx, openpyxl | Lecture des scans, PDF, Word et Excel sans service externe. |
 | Notion (API) | Données clients lues en direct, jamais indexées. |
-| FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, aucun mot de passe en clair. |
+| FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, mots de passe stockés hachés. |
 | SQLAlchemy | Journal d'audit et helpdesk, essayés sur SQLite. |
 | Ragas, MLflow | Mesurer, et garder chaque réglage avec ses scores. |
 | Docker Compose, GitHub Actions | Un seul lancement ; style, tests et image vérifiés à chaque PR et push sur `main`. |
@@ -68,15 +68,14 @@ Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : 
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié.
+Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`.
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
 ollama pull qwen3.5:9b && ollama pull bge-m3
 cp .env.example .env
-sqlite3 data/helpdesk.db < data/helpdesk.sql   # helpdesk, facultatif
-sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
-sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env   # sans lui : connexion refusée (503)
+sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
+sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
 docker compose up --build
 ```
 
@@ -95,7 +94,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Ragas : context_precision, context_recall | 0,952 et 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, son format de prompt est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-11-30-bench-3.md) met tous les LLM à égalité en qualité, et `embeddinggemma` devant `bge-m3` sur peu de questions : choix à revoir sur un corpus plus grand.
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-11-30-bench-3.md) met tous les LLM à égalité en qualité, et `embeddinggemma` devant `bge-m3` sur peu de questions : choix à revoir sur un corpus plus grand.
 
 ## 7. Limites connues
 
