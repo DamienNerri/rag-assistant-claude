@@ -522,6 +522,8 @@ def test_appel_d_outil_en_erreur_signale(audit):
     # Deux agents en échec, rien d'autre : pas de phrase en plus.
     ({"documents": [config.NOT_UNDERSTOOD], "clients": [config.NOT_UNDERSTOOD]},
      {"documents", "clients"}, config.NOT_UNDERSTOOD),
+    ({"documents": [config.NOT_FOUND], "clients": [config.NOT_UNDERSTOOD]},
+     {"documents", "clients"}, config.NOT_FOUND),
     # Documents a échoué puis répondu : seul Clients est signalé.
     ({"documents": [config.NOT_UNDERSTOOD, "Trois jours."], "clients": [config.NOT_FOUND]},
      {"documents", "clients"}, "Trois jours.\n\n" + config.AGENT_FAILED.format("Clients")),
@@ -539,6 +541,7 @@ def test_agent_seul_en_echec_rien_a_ajouter(texte):
     ([("Garage Lemaire", "Actif"), ("Garage Lemaire Fils", "Actif")], "Garage Lemaire Fils", []),
     ([("Garage Lemaire", "Actif")], "Garage", ["nom = Garage Lemaire"]),
     ([("Garage\nLemaire", "Actif")] * 2, "", ["nom = Garage Lemaire"]),
+    ([("Garage Fils", "Garage")], "Garage Fils", ["statut = Garage"]),  # nom et statut séparés
     ([("garage " * 30, "Actif")], "", ["nom = " + ("garage " * 30)[:agents.CRITERE_MAX]]),
 ])
 def test_valeurs_de_la_base_oubliees(lignes, applique, oublies):
