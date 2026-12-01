@@ -12,6 +12,8 @@ SCHEMA = "public"  # schéma PostgreSQL de la table
 class QdrantBackend:
     """Collection Qdrant. `client` permet aux tests de passer un QdrantClient(":memory:")."""
 
+    dimension = None  # la collection prend celle des vecteurs
+
     def __init__(self, client=None, collection_name: str | None = None):
         if client is None:
             from qdrant_client import QdrantClient
@@ -76,6 +78,7 @@ class PgVectorBackend:
 
         # PGVectorStore met le nom en minuscules et le préfixe : exists() doit viser cette table.
         self.collection_name = (collection_name or config.COLLECTION_NAME).lower()
+        self.dimension = config.EMBED_DIM  # imposée par la colonne de la table
         self.table_name = f"data_{self.collection_name}"
         self.engine = engine or create_engine(self._url("psycopg2"), pool_pre_ping=True)
 
@@ -130,7 +133,7 @@ class PgVectorBackend:
             **connexions,
             table_name=self.collection_name,
             schema_name=SCHEMA,
-            embed_dim=config.EMBED_DIM,
+            embed_dim=self.dimension,
             # Sinon une table ou une extension impossible à créer n'est qu'un avertissement.
             initialization_fail_on_error=True,
             create_engine_kwargs={"pool_pre_ping": True},

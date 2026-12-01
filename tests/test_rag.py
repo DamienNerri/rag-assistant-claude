@@ -1,7 +1,9 @@
 """Lecture, découpage et indexation (sans Ollama ni Docker : faux modèles, Qdrant en mémoire)."""
 
+import os
 import shutil
 from pathlib import Path
+from typing import Any
 from zipfile import BadZipFile
 
 import pytest
@@ -18,7 +20,7 @@ from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
 from app.agents import safe_eval
-from app.ingest import build_index, split
+from app.ingest import EmbeddingError, build_index, split
 from app.loaders import (
     TECHNICAL_KEYS,
     DocumentsDirError,
@@ -28,6 +30,7 @@ from app.loaders import (
     make_document,
 )
 from app.rag import RagEngine, access_filter, format_source
+from app.vector_stores import PgVectorBackend
 
 EXEMPLE = Path(__file__).resolve().parent.parent / "documents" / "exemple_guide_interne.md"
 
@@ -200,6 +203,93 @@ def test_failed_embeddings_keep_the_existing_index(mock_models, memory_backend, 
         build_index(reindex=True, backend=memory_backend, embed_model=panne)
     assert panne.appels == 2  # la panne survient après un premier lot réussi
     assert _nb_points(memory_backend) == 5
+
+
+class FauxVecteurs(MockEmbedding):
+    """Modèle qui abîme ses vecteurs : `abime` reçoit la liste d'un lot et rend la sienne."""
+
+    abime: Any
+
+    def _get_text_embeddings(self, texts):
+        return self.abime(super()._get_text_embeddings(texts))
+
+
+@pytest.mark.parametrize(
+    ("abime", "message"),
+    [
+        (lambda v: v[:-1], "4 vecteurs pour 5 textes"),
+        (lambda v: [*v, v[0]], "6 vecteurs pour 5 textes"),
+        (lambda v: [], "0 vecteurs pour 5 textes"),
+        (lambda v: [[], *v[1:]], "dimension 0"),
+        (lambda v: [*v[:-1], []], "dimension 0"),
+        (lambda v: [[] for _ in v], "dimension 0 au lieu de non nulle"),
+        (lambda v: [*v[:-1], v[-1][:-1]], "dimension 767 au lieu de 768"),
+    ],
+)
+def test_wrong_vectors_keep_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, abime, message
+):
+    build_index(reindex=True, backend=memory_backend, embed_model=mock_models.embed_model)
+    faux = FauxVecteurs(embed_dim=768, abime=abime)
+
+    with pytest.raises(EmbeddingError, match=message):
+        build_index(reindex=True, backend=memory_backend, embed_model=faux)
+    assert _nb_points(memory_backend) == 5
+
+
+@pytest.mark.parametrize("rang", [0, -1])
+def test_none_vector_keeps_the_existing_index(memory_backend, dossier_exemple, rang):
+    class Nul(MockEmbedding):
+        def get_text_embedding_batch(self, texts, **kwargs):
+            vecteurs = super().get_text_embedding_batch(texts, **kwargs)
+            vecteurs[rang] = None
+            return vecteurs
+
+    embed = MockEmbedding(embed_dim=8)
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    with pytest.raises(EmbeddingError, match="dimension 0"):
+        build_index(reindex=True, backend=memory_backend, embed_model=Nul(embed_dim=8))
+    assert _nb_points(memory_backend) == 5
+
+
+def test_wrong_pgvector_dimension_never_reaches_reset(monkeypatch, dossier_exemple):
+    monkeypatch.setattr(config, "EMBED_DIM", 1024)
+    backend = PgVectorBackend()  # la construction ne se connecte pas
+    appels = []
+    monkeypatch.setattr(backend, "exists", lambda: True)
+    monkeypatch.setattr(backend, "reset", lambda: appels.append("reset"))
+
+    with pytest.raises(EmbeddingError, match="dimension 768 au lieu de 1024.*EMBED_DIM"):
+        build_index(reindex=True, backend=backend, embed_model=MockEmbedding(embed_dim=768))
+    assert appels == []
+
+
+def test_qdrant_accepts_another_dimension(memory_backend, dossier_exemple):
+    """Qdrant recrée la collection à la dimension du modèle, quel que soit EMBED_DIM."""
+    for dim in (8, 16):
+        embed = MockEmbedding(embed_dim=dim)
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lit tous les dossiers")
+@pytest.mark.parametrize("mode", [0o000, 0o444])  # 444 : noms visibles, fichiers inaccessibles
+def test_unreadable_subfolder_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, mode
+):
+    embed = mock_models.embed_model
+    sous_dossier = dossier_exemple / "a" / "rh"
+    sous_dossier.mkdir(parents=True)
+    (sous_dossier / "b.txt").write_text("Autre texte.", encoding="utf-8")
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+
+    sous_dossier.chmod(mode)
+    try:
+        with pytest.raises(DocumentsDirError, match="a/rh"):
+            build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    finally:
+        sous_dossier.chmod(0o755)
+    assert _nb_points(memory_backend) == 6
 
 
 def test_embeddings_are_computed_once_on_the_same_text(
@@ -425,3 +515,38 @@ def test_safe_eval_computes(expression, attendu):
 def test_safe_eval_refuses_code(expression):
     with pytest.raises(ValueError, match="Expression refusée"):
         safe_eval(expression)
+
+
+def test_empty_documents_dir_is_not_the_current_folder(tmp_path, monkeypatch):
+    (tmp_path / "a.txt").write_text("Texte.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(DocumentsDirError):
+        load_folder("")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lit tous les dossiers")
+def test_folder_links_not_followed_and_unread_formats_do_not_block(tmp_path):
+    """Un lien vers un dossier n'est pas suivi ; un format non lu ne bloque pas."""
+    dehors, dossier = tmp_path / "dehors", tmp_path / "docs"
+    prive = dehors / "prive"
+    prive.mkdir(parents=True)
+    dossier.mkdir()
+    (dehors / "secret.txt").write_text("Secret.", encoding="utf-8")
+    (dossier / "a.txt").write_text("Texte.", encoding="utf-8")
+    (dossier / "lien").symlink_to(dehors)
+    (dossier / "cache.lock").symlink_to(prive / "cle")
+    (dossier / "~$v.docx").symlink_to(prive / "cle")
+    (dossier / "B.TXT").write_text("Autre texte.", encoding="utf-8")
+    prive.chmod(0)
+    try:
+        documents = load_folder(dossier)
+    finally:
+        prive.chmod(0o755)
+    assert [d.metadata["source"] for d in documents] == ["B.TXT", "a.txt"]
+
+
+def test_no_test_can_reach_postgresql(monkeypatch):
+    """libpq contourne le module socket : sans garde dédiée, 5432 serait vraiment appelé."""
+    monkeypatch.setattr(config, "PG_PORT", 9)  # port fermé, si la garde disparaît
+    with pytest.raises(AssertionError, match="réseau"):
+        PgVectorBackend().exists()

@@ -12,6 +12,7 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 os.environ["LANGSMITH_TRACING_V2"] = "false"  # lue en premier par le SDK
 
+import psycopg2
 import pytest
 from llama_index.core import Settings
 from llama_index.core.embeddings import MockEmbedding
@@ -46,6 +47,8 @@ def _sans_reseau():
         m.setattr(socket.socket, "connect", interdit)
         m.setattr(socket.socket, "connect_ex", interdit)
         m.setattr(socket, "getaddrinfo", interdit)
+        # libpq ouvre ses connexions en C, sans passer par le module socket.
+        m.setattr(psycopg2, "_connect", interdit)
         yield
 
 

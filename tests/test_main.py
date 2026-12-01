@@ -7,6 +7,7 @@ import pytest
 import main
 from app import agents, rag
 from app.audit import AuditLog
+from app.ingest import EmbeddingError
 from app.loaders import DocumentsDirError
 from app.rag import Answer
 
@@ -82,9 +83,10 @@ def test_sans_agent_pas_d_orchestrateur(capsys, monkeypatch):
     assert "app.agents" not in sys.modules
 
 
-def test_dossier_illisible_message_sans_trace(monkeypatch, capsys):
+@pytest.mark.parametrize("erreur", [DocumentsDirError, EmbeddingError])
+def test_reindexation_impossible_message_sans_trace(monkeypatch, capsys, erreur):
     def echec(**kwargs):
-        raise DocumentsDirError("Dossier des documents illisible")
+        raise erreur("Dossier des documents illisible")
 
     monkeypatch.setattr(rag, "RagEngine", echec)
     assert main.main(["-u", "alice", "--reindex"]) == 1
