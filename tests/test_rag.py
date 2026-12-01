@@ -17,6 +17,7 @@ from llama_index.core.llms import (
     MockLLM,
 )
 from llama_index.core.schema import MetadataMode, NodeRelationship
+from qdrant_client import models
 
 from app import config
 from app.agents import safe_eval
@@ -30,7 +31,7 @@ from app.loaders import (
     make_document,
 )
 from app.rag import RagEngine, access_filter, format_source
-from app.vector_stores import PgVectorBackend
+from app.vector_stores import EcritureError, PgVectorBackend, QdrantBackend
 
 EXEMPLE = Path(__file__).resolve().parent.parent / "documents" / "exemple_guide_interne.md"
 
@@ -290,6 +291,200 @@ def test_unreadable_subfolder_keeps_the_existing_index(
     finally:
         sous_dossier.chmod(0o755)
     assert _nb_points(memory_backend) == 6
+
+
+def _collections(backend):
+    return sorted(c.name for c in backend.client.get_collections().collections)
+
+
+def _index_en_service(backend, embed, origine):
+    """Index créé par une réindexation (alias), ou par l'ancien code (vraie collection)."""
+    if origine == "alias":
+        build_index(reindex=True, backend=backend, embed_model=embed)
+        return
+    contexte = StorageContext.from_defaults(vector_store=backend.store())
+    VectorStoreIndex(split(load_text(EXEMPLE)), storage_context=contexte, embed_model=embed)
+    assert _collections(backend) == [backend.collection_name]
+
+
+ORIGINES = pytest.mark.parametrize("origine", ["alias", "ancien-code"])
+
+
+@ORIGINES
+@pytest.mark.parametrize("dim", [768, 16], ids=["meme-dimension", "autre-dimension"])
+def test_failed_write_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, monkeypatch, dim, origine
+):
+    """Panne au milieu de l'écriture : l'ancien index répond, l'essai suivant réussit."""
+    embed, client = mock_models.embed_model, memory_backend.client
+    _index_en_service(memory_backend, embed, origine)
+    ecrire = client.upload_points
+
+    def panne(collection_name, points, **options):
+        ecrire(collection_name, list(points)[:2], **options)
+        raise ConnectionError("base arrêtée")
+
+    monkeypatch.setattr(client, "upload_points", panne)
+    with pytest.raises(ConnectionError, match="base arrêtée"):
+        build_index(
+            reindex=True, backend=memory_backend, embed_model=MockEmbedding(embed_dim=dim)
+        )
+    index = build_index(backend=memory_backend, embed_model=embed)
+    assert len(index.as_retriever(similarity_top_k=9).retrieve("télétravail ?")) == 5
+
+    monkeypatch.setattr(client, "upload_points", ecrire)
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+    assert len(_collections(memory_backend)) == 1  # le reste de l'essai raté est effacé
+
+
+@ORIGINES
+def test_partial_write_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, monkeypatch, origine
+):
+    """Une écriture perdue sans erreur ne doit pas mettre un index partiel en service."""
+    embed, client = mock_models.embed_model, memory_backend.client
+    _index_en_service(memory_backend, embed, origine)
+    ecrire = client.upload_points
+    monkeypatch.setattr(
+        client, "upload_points",
+        lambda collection_name, points, **o: ecrire(collection_name, list(points)[:3], **o),
+    )
+    with pytest.raises(EcritureError, match="3 chunks écrits au lieu de 5"):
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+
+
+def test_failed_switch_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, monkeypatch
+):
+    embed, client = mock_models.embed_model, memory_backend.client
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+
+    def panne(operations):
+        raise ConnectionError("base arrêtée")
+
+    monkeypatch.setattr(client, "update_collection_aliases", panne)
+    with pytest.raises(ConnectionError):
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5
+
+
+def test_interrupted_migration_never_deletes_the_only_copy(
+    mock_models, memory_backend, dossier_exemple, monkeypatch
+):
+    """Ancien index supprimé, alias pas encore créé : la copie complète survit aux essais ratés."""
+    embed, client = mock_models.embed_model, memory_backend.client
+    _index_en_service(memory_backend, embed, "ancien-code")
+
+    def panne(*args, **options):
+        raise ConnectionError("base arrêtée")
+
+    with monkeypatch.context() as m:
+        m.setattr(client, "update_collection_aliases", panne)
+        with pytest.raises(ConnectionError):
+            build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    [copie] = _collections(memory_backend)
+    with monkeypatch.context() as m:
+        m.setattr(client, "upload_points", panne)
+        with pytest.raises(ConnectionError):
+            build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert copie in _collections(memory_backend) and client.count(copie).count == 5
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert _nb_points(memory_backend) == 5 and len(_collections(memory_backend)) == 1
+
+
+def test_index_from_before_aliases_is_replaced(mock_models, memory_backend, dossier_exemple):
+    """Un index créé sous le vrai nom devient un alias, sans doublon ni reste."""
+    embed, nom = mock_models.embed_model, memory_backend.collection_name
+    _index_en_service(memory_backend, embed, "ancien-code")
+    for _ in range(3):
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+        [collection] = _collections(memory_backend)
+        assert collection.startswith(f"{nom}__v_")
+        assert _nb_points(memory_backend) == 5
+    memory_backend.reset()
+    assert not memory_backend.exists() and _collections(memory_backend) == []
+
+
+def test_two_reindexations_at_once_never_mix(memory_backend):
+    """La plus lente écrit à part : ni doublon, ni anciens droits dans l'index en service."""
+    client = memory_backend.client
+    lente, rapide = QdrantBackend(client=client), QdrantBackend(client=client)
+
+    def noeuds(niveau):
+        return split([make_document("Texte.", (niveau,), source="a.txt", niveau=niveau)])
+
+    stores = {lente: lente.preparer(), rapide: rapide.preparer()}
+    for backend, niveau in ((rapide, "rh"), (lente, "public")):
+        chunks = noeuds(niveau)
+        for chunk in chunks:
+            chunk.embedding = [1.0, 0.0]
+        stores[backend].add(chunks)
+        if backend is rapide:
+            rapide.basculer(1)
+    niveaux = [p.payload["niveau"] for p in client.scroll(memory_backend.collection_name)[0]]
+    assert niveaux == ["rh"]
+
+
+def test_two_switches_at_once_keep_an_index(memory_backend, monkeypatch):
+    """A bascule, B bascule, A nettoie puis B nettoie : la version en service survit."""
+    client = memory_backend.client
+    a, b = QdrantBackend(client=client), QdrantBackend(client=client)
+    for backend in (a, b):
+        [chunk] = split([make_document("Texte.", ("x",), source="a.txt", niveau="rh")])
+        chunk.embedding = [1.0, 0.0]
+        backend.preparer().add([chunk])
+    nettoyer = a._nettoyer
+
+    def b_bascule_puis_a_nettoie():
+        b.basculer(1)
+        nettoyer()
+
+    # B bascule juste avant le nettoyage de A, et le sien est retardé après celui de A.
+    nettoyer_b = b._nettoyer
+    monkeypatch.setattr(b, "_nettoyer", lambda: None)
+    monkeypatch.setattr(a, "_nettoyer", b_bascule_puis_a_nettoie)
+    a.basculer(1)
+    nettoyer_b()
+    assert _collections(memory_backend) == [b._nouvelle]
+    assert _nb_points(memory_backend) == 1
+
+
+def test_foreign_collections_are_never_deleted(mock_models, memory_backend, dossier_exemple):
+    """Alias posé par quelqu'un d'autre, noms voisins : on n'efface que nos versions."""
+    client, nom = memory_backend.client, memory_backend.collection_name
+    params = models.VectorParams(size=2, distance=models.Distance.COSINE)
+    voisins = ["prod_v3", f"{nom}__v_0123abcd_x", f"{nom}__v_12", f"x{nom}__v_0123abcd", f"{nom}2"]
+    for voisin in voisins:
+        client.create_collection(voisin, vectors_config=params)
+
+    def viser_prod():
+        client.update_collection_aliases([models.CreateAliasOperation(
+            create_alias=models.CreateAlias(collection_name="prod_v3", alias_name=nom))])
+
+    viser_prod()
+    build_index(reindex=True, backend=memory_backend, embed_model=mock_models.embed_model)
+    assert set(voisins) < set(_collections(memory_backend))
+    memory_backend.reset()
+    assert _collections(memory_backend) == sorted(voisins)
+    viser_prod()
+    memory_backend.reset()
+    assert not memory_backend.exists() and _collections(memory_backend) == sorted(voisins)
+
+
+def test_rights_still_apply_after_the_switch(engine, memory_backend, alice, david, monkeypatch):
+    """Même filtre à travers l'alias, y compris quand un document change de niveau."""
+    documents = [
+        make_document("Télétravail : 3 jours.", ("pub",), source="pub.txt", niveau="rh"),
+        make_document("Salaire secret : 99999.", ("rh",), source="rh.txt", niveau="rh"),
+    ]
+    monkeypatch.setattr("app.ingest.load_all", lambda: documents)
+    nouveau = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    assert nouveau.ask("télétravail ?", alice).text == config.NOT_FOUND
+    assert len(nouveau.ask("télétravail ?", david).sources) == 2
+    # Un moteur ouvert avant la bascule suit l'alias : il ne sert plus l'ancien index.
+    assert engine.ask("télétravail ?", alice).text == config.NOT_FOUND
 
 
 def test_embeddings_are_computed_once_on_the_same_text(

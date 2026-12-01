@@ -10,6 +10,7 @@ from app.audit import AuditLog
 from app.ingest import EmbeddingError
 from app.loaders import DocumentsDirError
 from app.rag import Answer
+from app.vector_stores import EcritureError
 
 
 class FauxMoteur:
@@ -83,7 +84,7 @@ def test_sans_agent_pas_d_orchestrateur(capsys, monkeypatch):
     assert "app.agents" not in sys.modules
 
 
-@pytest.mark.parametrize("erreur", [DocumentsDirError, EmbeddingError])
+@pytest.mark.parametrize("erreur", [DocumentsDirError, EcritureError, EmbeddingError])
 def test_reindexation_impossible_message_sans_trace(monkeypatch, capsys, erreur):
     def echec(**kwargs):
         raise erreur("Dossier des documents illisible")

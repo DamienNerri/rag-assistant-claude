@@ -103,16 +103,19 @@ def build_index(reindex: bool = False, backend=None, embed_model=None):
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 
     # Lire, découper et vectoriser avant de vider : un dossier absent, un fichier illisible
-    # ou des vecteurs manquants ou faux ne coûtent pas l'index. L'écriture, elle, vient après.
+    # ou des vecteurs manquants ou faux ne coûtent pas l'index. L'écriture se fait à côté.
     documents = load_all()
     nodes = split(documents)
     # Remplit embedding : l'index ne le recalcule pas.
     _vectoriser(nodes, embed_model, backend.dimension)
-    backend.reset()
-    if not documents:
+    if not nodes:
+        backend.reset()
         print(f"Aucun document à indexer dans {config.DOCUMENTS_DIR}")
         return None
-    storage_context = StorageContext.from_defaults(vector_store=backend.store())
-    index = VectorStoreIndex(nodes, storage_context=storage_context, embed_model=embed_model)
+    # L'index en service n'est remplacé qu'une fois le nouveau complet.
+    storage_context = StorageContext.from_defaults(vector_store=backend.preparer())
+    VectorStoreIndex(nodes, storage_context=storage_context, embed_model=embed_model)
+    backend.basculer(len(nodes))
+    index = VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
     print(f"{len(nodes)} chunks indexés depuis {len(documents)} documents, pages ou lignes")
     return index
