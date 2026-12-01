@@ -1,12 +1,108 @@
 # rag-assistant-claude
 
-Assistant RAG local, construit ticket par ticket par un agent Claude à partir du guide « Construire un RAG local de A à Z ». C'est la version de l'agent : le dépôt `agentic-rag-assistant` reste celui où Damien suit le guide lui-même.
+[![CI](https://github.com/DamienNerri/rag-assistant-claude/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DamienNerri/rag-assistant-claude/actions/workflows/ci.yml)
 
-Le projet final répond aux questions sur des documents internes (PDF, scans, Word, Excel), une base helpdesk SQL et une base clients Notion interrogée en direct. Il s'appuie sur un orchestrateur multi-agents, une API protégée par JWT et un journal d'audit, et respecte les droits d'accès de chaque utilisateur.
+## 1. En une phrase
 
-## Suivi
+Un assistant RAG qui tourne en local et répond aux questions sur des documents internes (PDF, scans, Word, Excel), une base helpdesk SQL et une base clients Notion, sans jamais montrer à un utilisateur ce que ses droits lui interdisent.
 
-- **Journal des tests** : [`docs/journal/`](docs/journal/), une entrée par ticket ou par mesure.
-- **Choix des modèles** : présélection pour un Mac Apple Silicon 16 Go dans [`docs/journal/2026-11-29-preselection-modeles.md`](docs/journal/2026-11-29-preselection-modeles.md). Elle sera confirmée par le banc d'essai lancé sur le Mac.
+Projet construit ticket par ticket avec un agent Claude, à partir du guide « Construire un RAG local de A à Z ». Nordelia et ses données sont fictives.
 
-Le README complet (architecture, stack, lancement, chiffres) arrive avec le dernier ticket.
+## 2. Architecture
+
+Indexation : chaque chunk reçoit le niveau d'accès de son document.
+
+```mermaid
+flowchart LR
+    D["Documents : md, PDF, scans, Word, Excel"] --> L["Lecture (OCR si besoin)"]
+    H["Base helpdesk SQL, sans la colonne demandeur"] --> L
+    A["acces.json : niveau de chaque document"] --> L
+    L --> S["Découpage en chunks"]
+    S --> E["Embeddings bge-m3 (Ollama)"]
+    E --> V[("Qdrant ou pgvector")]
+```
+
+Trajet d'une question posée à `/chat` :
+
+```mermaid
+flowchart LR
+    U["Utilisateur"] -->|"jeton JWT"| API["API FastAPI"]
+    API --> O["Orchestrateur : ne reçoit que les agents autorisés"]
+    O --> AD["Agent Documents"]
+    O -.->|"niveau finance"| AC["Agent Clients"]
+    O -.->|"niveau direction"| AA["Agent Audit"]
+    AD -->|"filtre de droits, puis seuil"| V[("Base vectorielle")]
+    O & AD & AC & AA --> LLM["LLM local (Ollama)"]
+    AC --> N["Notion, en direct"]
+    AA --> J[("Journal d'audit")]
+    O -->|"chaque question acceptée par l'API"| J
+```
+
+`/ask` pose la question directement au RAG, avec le même filtre et le même journal.
+
+## 3. Stack
+
+| Choix | Pourquoi |
+| --- | --- |
+| Ollama, `qwen3.5:9b`, `bge-m3` | LLM et embeddings locaux : par défaut, questions et extraits restent sur la machine. |
+| LlamaIndex | Découpage, index et recherche filtrée. |
+| LangChain | Agents et appels d'outils. |
+| Qdrant ou pgvector | Filtre de droits appliqué pendant la recherche. |
+| Tesseract, pypdf, python-docx, openpyxl | Lecture des scans, PDF, Word et Excel sans service externe. |
+| Notion (API) | Données clients lues en direct, jamais indexées. |
+| FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, mots de passe stockés hachés. |
+| SQLAlchemy | Journal d'audit et helpdesk, essayés sur SQLite. |
+| Ragas, MLflow | Mesurer, et garder chaque réglage avec ses scores. |
+| Docker Compose, GitHub Actions | Un seul lancement ; style, tests et image vérifiés à chaque PR et push sur `main`. |
+
+## 4. Qui voit quoi
+
+Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : même réponse, « Je ne trouve pas… ».
+
+| Utilisateur | Rôle | Niveaux | Documents publics et helpdesk | Procédure d'arrivée (rh) | Agent Clients (finance) | Agent Audit (direction) |
+| --- | --- | --- | :---: | :---: | :---: | :---: |
+| alice | Salariée | public | oui | non | non | non |
+| bruno | Ressources humaines | public, rh | oui | oui | non | non |
+| chloe | Finance | public, finance | oui | non | oui | non |
+| david | Direction | public, rh, finance, direction | oui | oui | oui | oui |
+
+## 5. Lancement
+
+Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`.
+
+```bash
+git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
+ollama pull qwen3.5:9b && ollama pull bge-m3
+cp .env.example .env
+sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
+sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+docker compose up --build
+```
+
+Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (compte de démo). Réindexer, base Notion, développement : [`CLAUDE.md`](CLAUDE.md).
+
+## 6. Chiffres mesurés
+
+| Mesure (Mac M3, 16 Go) | Résultat | Source |
+| --- | --- | --- |
+| Index de démo, helpdesk compris | 32 chunks | [TKT-14](docs/journal/2026-11-30-TKT-14.md) |
+| `qwen3.5:9b` : vitesse et mémoire | 20,4 tokens/s, 8,1 Go | [banc 3](docs/journal/2026-11-30-bench-3.md) |
+| `bge-m3` : recherche | hit@1 86 %, hit@3 100 %, MRR 0,93 | [banc 3](docs/journal/2026-11-30-bench-3.md) |
+| Plus faible score avec réponse, score sans réponse | 0,4913 et 0,5280 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
+| Seuil retenu | 0,45 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
+| Ragas : faithfulness, answer_relevancy | 0,964 et 0,853 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
+| Ragas : context_precision, context_recall | 0,952 et 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
+| Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
+
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-11-30-bench-3.md) met tous les LLM à égalité en qualité, et `embeddinggemma` devant `bge-m3` sur peu de questions : choix à revoir sur un corpus plus grand.
+
+## 7. Limites connues
+
+- Comptes locaux au lieu d'un SSO, sans limite de débit sur `/token`.
+- Réindexation manuelle. Un document non listé dans `acces.json` est public.
+- Recherche uniquement vectorielle : ni hybride, ni reranker.
+- Petit modèle local, parfois hésitant sur les outils : sans appel d'outil, l'orchestrateur ne répond pas. La réponse documentaire reste rédigée par le modèle, qui peut se tromper.
+- Un LLM distant recevrait questions et extraits ; LangSmith, s'il est activé, aussi.
+- Pas de déploiement cloud.
+
+Voir aussi : [démo de 5 minutes](docs/demo.md), [journal des tests](docs/journal/README.md).
