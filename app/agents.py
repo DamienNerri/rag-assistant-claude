@@ -28,7 +28,7 @@ from pydantic import WithJsonSchema
 from app import config
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
-from app.clients import COL_NOM, COL_STATUT, search_clients, une_ligne
+from app.clients import COL_NOM, COL_STATUT, comparable, search_clients, une_ligne
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -140,7 +140,9 @@ def _oublies(lignes: list[dict], nom: str, statut: str, question: str) -> list[s
     """« statut = Résilié » : les valeurs de la base présentes dans la question, non appliquées."""
     oublies = []
     for critere, colonne, applique in (("nom", COL_NOM, nom), ("statut", COL_STATUT, statut)):
-        mots = set(_mots(applique))
+        # Inconnue de la base, la valeur appliquée ne trouve rien : elle ne couvre rien.
+        connue = comparable(applique) in {comparable(ligne[colonne]) for ligne in lignes}
+        mots = set(_mots(applique)) if connue else set()
         for valeur in dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes):
             # « Garage Lemaire » n'est pas oublié si « Garage Lemaire Fils » est appliqué.
             if mots.issuperset(_mots(valeur)):
@@ -219,7 +221,7 @@ class Trace:
             if nom in self.echecs and vides.issuperset(self.resultats.get(nom, []))
         ]
         if not set(self.resultats).difference(rates):
-            return []  # rien d'autre à côté : la réponse dit déjà l'échec
+            return []  # aucun autre résultat à compléter
         return [config.AGENT_FAILED.format(nom.capitalize()) for nom in rates]
 
     def ajouter_sources(self, sources) -> None:

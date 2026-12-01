@@ -418,6 +418,14 @@ OUBLIE = "Attention, critère de la question non appliqué"
     ("Les actifs et les résiliés ?", {"statut": "actif"}, "statut = Résilié"),
     ("Quels clients sont en attente ?", {"statut": " en  ATTENTE"}, ""),
     ("Garage Lemaire ?", {"nom": "garage lemaire"}, ""),
+    # Valeur appliquée absente de la base : le filtre exact ne trouve rien.
+    ("Quels clients résiliés ?", {"statut": "Resilie"}, "statut = Résilié"),
+    ("Les résiliés ou actifs ?", {"statut": "Résilié ou Actif"},
+     "statut = Actif, statut = Résilié"),
+    ("Garage Lemaire et Cabinet Vasseur ?", {"nom": "Garage Lemaire et Cabinet Vasseur"},
+     "nom = Cabinet Vasseur, nom = Garage Lemaire"),
+    # Un statut n'est pas couvert par le nom appliqué.
+    ("Le garage lemaire est-il actif ?", {"nom": "Garage Lemaire"}, "statut = Actif"),
     ("Qui n'a pas payé ?", {"licence_payee": "Non"}, ""),
     ("Le garage est-il à jour ?", {}, ""),
 ])
@@ -485,6 +493,41 @@ def test_agent_en_echec_signale_a_cote_d_un_introuvable():
                   echecs={"clients"})
     echec = config.AGENT_FAILED.format("Clients")
     assert trace.reponse() == f"{config.NOT_FOUND}\n\n{echec}"
+
+
+def test_vrai_introuvable_n_est_pas_un_echec(audit):
+    """Le RAG a cherché et n'a rien trouvé : aucun échec à signaler."""
+
+    class Moteur:
+        def ask(self, question, user):
+            return Answer(config.NOT_FOUND)
+
+    orch = orchestrateur(
+        "alice", audit, ensemble(appel("calculer", expression="1+1"), appel("agent_documents")),
+        appel("rechercher_documents"), moteur=Moteur(),
+    )
+    assert orch.ask("?").text == "1+1 = 2"
+
+
+def test_appel_d_outil_en_erreur_signale(audit):
+    """Tous les appels du sous-agent sont refusés : rien n'a été cherché."""
+    orch = orchestrateur(
+        "alice", audit, ensemble(appel("calculer", expression="1+1"), appel("agent_documents")),
+        appel("inconnu"), AIMessage("Trois jours"),
+    )
+    assert orch.ask("?").text == "1+1 = 2\n\n" + config.AGENT_FAILED.format("Documents")
+
+
+@pytest.mark.parametrize(("resultats", "echecs", "attendu"), [
+    # Deux agents en échec, rien d'autre : pas de phrase en plus.
+    ({"documents": [config.NOT_UNDERSTOOD], "clients": [config.NOT_UNDERSTOOD]},
+     {"documents", "clients"}, config.NOT_UNDERSTOOD),
+    # Documents a échoué puis répondu : seul Clients est signalé.
+    ({"documents": [config.NOT_UNDERSTOOD, "Trois jours."], "clients": [config.NOT_FOUND]},
+     {"documents", "clients"}, "Trois jours.\n\n" + config.AGENT_FAILED.format("Clients")),
+])
+def test_plusieurs_echecs(resultats, echecs, attendu):
+    assert Trace(resultats=resultats, echecs=echecs).reponse() == attendu
 
 
 @pytest.mark.parametrize("texte", [config.NOT_FOUND, config.NOT_UNDERSTOOD])

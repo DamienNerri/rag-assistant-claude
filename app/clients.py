@@ -120,7 +120,7 @@ def fetch_clients(client=None) -> list[dict[str, str]]:
         options = {"start_cursor": page["next_cursor"]}
 
 
-def _comparable(texte: str | None) -> str:
+def comparable(texte: str | None) -> str:
     """Ni casse, ni espaces (même insécables), ni encodage Unicode, ni caractère invisible."""
     # NFC après le retrait : un caractère invisible peut séparer une lettre de son accent.
     return unicodedata.normalize("NFC", " ".join(une_ligne(texte or "").split())).casefold()
@@ -150,9 +150,9 @@ def search_clients(
     `lues` reçoit toutes les lignes de la base, même hors critères (une seule lecture).
     """
     criteres = {
-        COL_NOM: _comparable(nom),
-        COL_STATUT: _comparable(statut),
-        COL_LICENCE: _comparable(licence_payee),
+        COL_NOM: comparable(nom),
+        COL_STATUT: comparable(statut),
+        COL_LICENCE: comparable(licence_payee),
     }
     if criteres[COL_LICENCE] not in ("", "oui", "non"):
         # « No » ou « impayé » donneraient « aucun client » alors qu'il y a des impayés.
@@ -162,7 +162,7 @@ def search_clients(
         lues.extend(lignes_lues)
     trouves = [
         ligne for ligne in lignes_lues
-        if all(not v or _comparable(ligne[colonne]) == v for colonne, v in criteres.items())
+        if all(not v or comparable(ligne[colonne]) == v for colonne, v in criteres.items())
     ]
     if not trouves:
         return AUCUN_CLIENT
