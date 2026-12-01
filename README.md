@@ -98,7 +98,8 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 
 ## 7. Limites connues
 
-- Comptes locaux au lieu d'un SSO, sans limite de débit sur `/token`.
+- Comptes locaux au lieu d'un SSO.
+- Connexion limitée par adresse et par login (429), compteurs en mémoire d'un seul processus : quelqu'un peut bloquer un login en insistant, et deux fenêtres qui se suivent laissent passer le double. Derrière un proxy ou Docker, les clients peuvent partager une seule adresse. Échecs tracés dans la table `echecs_connexion` du journal d'audit, sans le mot de passe ; un blocage n'y laisse qu'une ligne par fenêtre.
 - Réindexation manuelle. Un document non listé dans `acces.json` est public.
 - Recherche uniquement vectorielle : ni hybride, ni reranker.
 - Petit modèle local, parfois hésitant sur les outils : sans appel d'outil, l'orchestrateur ne répond pas. La réponse documentaire reste rédigée par le modèle, qui peut se tromper.

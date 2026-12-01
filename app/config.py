@@ -22,14 +22,17 @@ def _str(name: str, default: str = "") -> str:
     return default if value is None else value
 
 
-def _int(name: str, default: int) -> int:
+def _int(name: str, default: int, minimum: int | None = None) -> int:
     value = _raw(name)
     if value is None:
         return default
     try:
-        return int(value)
+        nombre = int(value)
     except ValueError:
         raise ValueError(f"{name} doit être un entier, reçu {value!r}") from None
+    if minimum is not None and nombre < minimum:
+        raise ValueError(f"{name} doit valoir au moins {minimum}, reçu {nombre}")
+    return nombre
 
 
 def _float(name: str, default: float) -> float:
@@ -40,6 +43,15 @@ def _float(name: str, default: float) -> float:
         return float(value)
     except ValueError:
         raise ValueError(f"{name} doit être un nombre, reçu {value!r}") from None
+
+
+def _bool(name: str, default: bool) -> bool:
+    value = _raw(name)
+    if value is None:
+        return default
+    if value.lower() not in ("true", "false"):
+        raise ValueError(f"{name} doit être true ou false, reçu {value!r}")
+    return value.lower() == "true"
 
 
 # --- Modèles -----------------------------------------------------------------
@@ -90,6 +102,14 @@ if not 1 <= TOKEN_MINUTES <= 1440:
     raise ValueError(f"TOKEN_MINUTES doit être entre 1 et 1440, reçu {TOKEN_MINUTES}")
 QUESTION_MIN_CHARS = _int("QUESTION_MIN_CHARS", 3)
 QUESTION_MAX_CHARS = _int("QUESTION_MAX_CHARS", 2000)
+# /docs, /redoc et /openapi.json
+API_DOCS = _bool("API_DOCS", True)
+# Corps d'une requête ; une question de 2000 caractères fait au plus 24 Ko en JSON
+MAX_BODY_BYTES = _int("MAX_BODY_BYTES", 65536, minimum=1)
+# Tentatives sur /token, réussies ou non, par fenêtre de TOKEN_RATE_SECONDS
+TOKEN_RATE_SECONDS = _int("TOKEN_RATE_SECONDS", 60, minimum=1)
+TOKEN_RATE_PER_ADDRESS = _int("TOKEN_RATE_PER_ADDRESS", 20, minimum=1)
+TOKEN_RATE_PER_LOGIN = _int("TOKEN_RATE_PER_LOGIN", 5, minimum=1)
 
 # --- RAG ---------------------------------------------------------------------
 CHUNK_SIZE = _int("CHUNK_SIZE", 256)

@@ -53,8 +53,8 @@ services:
     volumes:
       - ./documents:/app/documents:ro
       - ./data:/app/data:ro
-      # Après une révocation : docker compose up -d --force-recreate api (un fichier monté seul
-      # peut rester l'ancien si l'éditeur l'a remplacé, et les droits sont lus une fois)
+      # Après une révocation : docker compose up -d --force-recreate api (l'API relit
+      # les utilisateurs, mais un fichier monté seul peut rester l'ancien si l'éditeur l'a remplacé)
       - ./acces.json:/app/acces.json:ro
       - ./comptes.json:/app/comptes.json:ro
       - audit:/app/var

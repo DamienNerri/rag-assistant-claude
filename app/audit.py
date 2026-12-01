@@ -29,6 +29,17 @@ JOURNAL = Table(
     Column("duree_ms", Integer, nullable=False),
 )
 
+# À part : ces lignes ne comptent pas dans les statistiques des questions.
+ECHECS = Table(
+    "echecs_connexion",
+    _metadata,
+    Column("id", Integer, primary_key=True),
+    Column("horodatage", DateTime, nullable=False, index=True),  # UTC, sans fuseau
+    Column("login", Text, nullable=False),
+    Column("adresse", Text, nullable=False),
+    Column("motif", Text, nullable=False),
+)
+
 
 def _maintenant() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
@@ -71,15 +82,16 @@ def _valider_jours(jours) -> int:
 
 
 class AuditLog:
-    """On ajoute avec `record`, on lit avec `stats` et `consultations`, rien d'autre."""
+    """On ajoute avec `record*`, on lit avec `stats` et `consultations`, rien d'autre."""
 
     def __init__(self, url: str | None = None):
         self.engine = create_engine(url or config.AUDIT_DB_URL)
         # IF NOT EXISTS : deux processus peuvent créer la base en même temps.
         with self.engine.begin() as connexion:
-            connexion.execute(CreateTable(JOURNAL, if_not_exists=True))
-            for index in JOURNAL.indexes:
-                connexion.execute(CreateIndex(index, if_not_exists=True))
+            for table in (JOURNAL, ECHECS):
+                connexion.execute(CreateTable(table, if_not_exists=True))
+                for index in table.indexes:
+                    connexion.execute(CreateIndex(index, if_not_exists=True))
 
     def record(self, login: str, question: str, agents, sources, duree_ms: float) -> None:
         """Ajoute une question, avec les agents réellement appelés et les sources utilisées."""
@@ -91,6 +103,16 @@ class AuditLog:
                 agents=_liste([_nom_agent(a) for a in _elements(agents)]),
                 sources=_liste(_elements(sources)),
                 duree_ms=round(duree_ms),
+            ))
+
+    def record_echec(self, login: str, adresse: str, motif: str) -> None:
+        """Ajoute une connexion refusée. Le mot de passe n'arrive jamais ici."""
+        with self.engine.begin() as connexion:
+            connexion.execute(ECHECS.insert().values(
+                horodatage=_maintenant(),
+                login=_texte(login),
+                adresse=_texte(adresse),
+                motif=motif,
             ))
 
     def _entrees(self, jours: int) -> list:
