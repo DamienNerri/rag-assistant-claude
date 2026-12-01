@@ -492,16 +492,21 @@ def test_autre_erreur_du_modele_visible(audit, erreur):
         orch.ask("?")
 
 
-def test_panne_visible_meme_si_un_autre_agent_est_illisible(audit):
-    """Documents en panne et Clients illisible, dans le même message : la panne l'emporte."""
+@pytest.mark.parametrize("cas", ["illisible", "boucle"])
+def test_panne_visible_meme_si_un_autre_agent_echoue(audit, cas):
+    """Documents en panne, Clients illisible ou en boucle, ensemble : la panne l'emporte."""
 
     class Illisible(FauxModele):
         def _generate(self, messages, *args, **kwargs):
             prompt = messages[0].content
+            if prompt == config.CLIENTS_PROMPT and cas == "boucle":
+                return FauxModele(messages=iter([appel("inconnu")]), vus=[], outils=[])._generate(
+                    messages
+                )
             if prompt == config.CLIENTS_PROMPT:
                 raise ValueError("Exceeds the limit for integer string conversion")
             if prompt == config.DOCUMENTS_PROMPT:
-                time.sleep(0.05)  # la réponse illisible arrive en premier
+                time.sleep(0.5)  # l'échec de Clients arrive en premier
                 return FauxModele(
                     messages=iter([appel("rechercher_documents")]), vus=[], outils=[]
                 )._generate(messages)

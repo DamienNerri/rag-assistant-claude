@@ -75,7 +75,6 @@ def _reglages(monkeypatch):
     def interdit(*args, **kwargs):
         raise AssertionError("les tests n'appellent jamais le vrai Notion")
 
-
     monkeypatch.setattr(config, "NOTION_TOKEN", "")
     monkeypatch.setattr(config, "NOTION_DATABASE_ID", "base")
     monkeypatch.setattr(clients, "Client", interdit)
