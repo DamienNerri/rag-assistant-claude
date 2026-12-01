@@ -18,7 +18,7 @@ flowchart LR
     H["Base helpdesk SQL, sans la colonne demandeur"] --> L
     A["acces.json : niveau de chaque document"] --> L
     L --> S["Découpage en chunks"]
-    S --> E["Embeddings bge-m3 (Ollama)"]
+    S --> E["Embeddings embeddinggemma (Ollama)"]
     E --> V[("Qdrant ou pgvector")]
 ```
 
@@ -44,7 +44,7 @@ flowchart LR
 
 | Choix | Pourquoi |
 | --- | --- |
-| Ollama, `qwen3.5:9b`, `bge-m3` | LLM et embeddings locaux : par défaut, questions et extraits restent sur la machine. |
+| Ollama, `qwen3.5:9b`, `embeddinggemma` | LLM et embeddings locaux : par défaut, questions et extraits restent sur la machine. |
 | LlamaIndex | Découpage, index et recherche filtrée. |
 | LangChain | Agents et appels d'outils. |
 | Qdrant ou pgvector | Filtre de droits appliqué pendant la recherche. |
@@ -72,12 +72,16 @@ Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux 
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
-ollama pull qwen3.5:9b && ollama pull bge-m3
+ollama pull qwen3.5:9b && ollama pull embeddinggemma
 cp .env.example .env
 sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
 sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
 docker compose up --build
 ```
+
+### Modèles
+
+`qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac, voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
 
 Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (compte de démo). Réindexer, base Notion, développement : [`CLAUDE.md`](CLAUDE.md).
 
@@ -86,15 +90,15 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Mesure (Mac M3, 16 Go) | Résultat | Source |
 | --- | --- | --- |
 | Index de démo, helpdesk compris | 32 chunks | [TKT-14](docs/journal/2026-11-30-TKT-14.md) |
-| `qwen3.5:9b` : vitesse et mémoire | 20,4 tokens/s, 8,1 Go | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| `bge-m3` : recherche | hit@1 86 %, hit@3 100 %, MRR 0,93 | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| Plus faible score avec réponse, score sans réponse | 0,4913 et 0,5280 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
-| Seuil retenu | 0,45 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
+| `qwen3.5:9b` : vitesse et mémoire | 20,2 tokens/s, 8,1 Go | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
+| `embeddinggemma` : recherche | hit@1 96 %, hit@3 100 %, MRR 0,97 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
+| Plus faible score avec réponse, score sans réponse | 0,3914 et 0,4504 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
+| Seuil retenu | 0,35 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
 | Ragas : faithfulness, answer_relevancy | 0,964 et 0,853 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
 | Ragas : context_precision, context_recall | 0,952 et 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-11-30-bench-3.md) met tous les LLM à égalité en qualité, et `embeddinggemma` devant `bge-m3` sur peu de questions : choix à revoir sur un corpus plus grand.
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Les mesures Ragas datent de `bge-m3`. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand.
 
 ## 7. Limites connues
 

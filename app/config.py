@@ -51,8 +51,8 @@ AWS_REGION = _str("AWS_REGION", "eu-north-1")
 # Taille de contexte des modèles Bedrock que LlamaIndex ne connaît pas (pixtral : 128k)
 BEDROCK_CONTEXT_WINDOW = _int("BEDROCK_CONTEXT_WINDOW", 128000)
 OPENAI_MODEL = _str("OPENAI_MODEL", "gpt-4o-mini")
-EMBED_MODEL = _str("EMBED_MODEL", "bge-m3")
-EMBED_DIM = _int("EMBED_DIM", 1024)
+EMBED_MODEL = _str("EMBED_MODEL", "embeddinggemma")
+EMBED_DIM = _int("EMBED_DIM", 768)
 REQUEST_TIMEOUT = _float("REQUEST_TIMEOUT", 600)
 # Sans limite explicite, LlamaIndex réserve le contexte maximal du modèle (~18 Go).
 OLLAMA_NUM_CTX = _int("OLLAMA_NUM_CTX", 8192)
@@ -97,7 +97,7 @@ CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)
 # Titre de section recopié dans les métadonnées : au-delà, il dépasserait CHUNK_SIZE
 SECTION_MAX_CHARS = _int("SECTION_MAX_CHARS", 120)
 TOP_K = _int("TOP_K", 3)
-SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.45)
+SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.35)
 
 # Même message qu'un document soit absent ou interdit : on ne révèle jamais
 # qu'un document interdit existe.
