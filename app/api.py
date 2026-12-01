@@ -1,6 +1,8 @@
 """API FastAPI : chaque question est posée en tant que l'utilisateur du jeton JWT."""
 
+import logging
 import time
+import unicodedata
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -9,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import AfterValidator, BaseModel, StringConstraints
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import config
 from app.access import UnknownUserError, User, get_user, peut_utiliser
@@ -25,16 +28,27 @@ from app.auth import (
     secret,
 )
 from app.models import get_chat_model
+from app.protection import Debit, LimiteCorps, reseau
 from app.rag import Answer, RagEngine
 
+logger = logging.getLogger(__name__)
+
+# Lettres et symboles Unicode sans dessin (hangul, braille, note et hiéroglyphes vides)
+SANS_DESSIN = frozenset("\u115f\u1160\u3164\uffa0\u2800\U0001d159\U00013441\U00013442")
+
 oauth2 = OAuth2PasswordBearer(tokenUrl="token")
+
+
+def _visible(caractere: str) -> bool:
+    """Lettre, chiffre, ponctuation ou symbole : un accent seul ou un espace ne compte pas."""
+    return unicodedata.category(caractere)[0] in "LNPS" and caractere not in SANS_DESSIN
 
 
 def _lisible(texte: str) -> str:
     """Refuse ce que le journal ou le moteur ne peuvent pas traiter, et les questions vides."""
     if "\x00" in texte or any(0xD800 <= ord(c) <= 0xDFFF for c in texte):
         raise ValueError("caractère interdit")
-    if sum(c.isprintable() and not c.isspace() for c in texte) < config.QUESTION_MIN_CHARS:
+    if sum(map(_visible, texte)) < config.QUESTION_MIN_CHARS:
         raise ValueError("question trop courte")
     return texte
 
@@ -64,12 +78,39 @@ def utilisateur(jeton: Annotated[str, Depends(oauth2)]) -> User:
         login = read_token(jeton)
         if not compte_actif(login):
             raise InvalidTokenError("Compte retiré")
-        return get_user(login)
+        return get_user(login, relire=True)
     except (InvalidTokenError, UnknownUserError):
         raise _non_autorise("Jeton invalide ou expiré") from None
 
 
 Utilisateur = Annotated[User, Depends(utilisateur)]
+
+
+def _tracer_echec(request: Request, login: str, adresse: str, motif: str) -> None:
+    """Un journal en panne ne change pas la réponse : 401 ou 429, jamais 500."""
+    try:
+        request.app.state.audit.record_echec(login, adresse, motif)
+    except SQLAlchemyError:
+        logger.exception("Échec de connexion non journalisé (%s)", motif)
+
+
+def _limiter_debit(request: Request, login: str, trace_login: str, adresse: str) -> None:
+    """429 si l'adresse, puis le login, ont dépassé leur nombre de tentatives."""
+    etat = request.app.state
+    # L'adresse d'abord : une adresse bloquée n'use pas le quota des logins.
+    attente, premier = etat.debit_adresses.tenter(reseau(adresse))
+    motif = "débit par adresse"
+    if not attente:
+        attente, premier = etat.debit_logins.tenter(login)
+        motif = "débit par login"
+    if not attente:
+        return
+    if premier:  # une seule trace par fenêtre : un blocage ne doit pas remplir le disque
+        _tracer_echec(request, trace_login, adresse, motif)
+    raise HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS, "Trop de tentatives, réessayez plus tard",
+        headers={"Retry-After": str(attente)},
+    )
 
 
 def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastAPI:
@@ -83,7 +124,14 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
         hachage_factice()  # calculé ici : sinon le premier login inconnu répondrait plus lentement
         yield
 
-    app = FastAPI(title="Assistant RAG", lifespan=lifespan)
+    # Sans openapi_url, FastAPI ne crée ni /openapi.json, ni /docs, ni /redoc.
+    app = FastAPI(
+        title="Assistant RAG", lifespan=lifespan,
+        openapi_url="/openapi.json" if config.API_DOCS else None,
+    )
+    app.add_middleware(LimiteCorps)
+    app.state.debit_adresses = Debit(config.TOKEN_RATE_PER_ADDRESS, config.TOKEN_RATE_SECONDS)
+    app.state.debit_logins = Debit(config.TOKEN_RATE_PER_LOGIN, config.TOKEN_RATE_SECONDS)
 
     @app.exception_handler(MissingSecretError)
     def _sans_secret(request: Request, erreur: MissingSecretError) -> JSONResponse:
@@ -105,13 +153,21 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
 
     @app.post("/token")
     def token(
-        formulaire: Annotated[OAuth2PasswordRequestForm, Depends()], response: Response
+        formulaire: Annotated[OAuth2PasswordRequestForm, Depends()],
+        request: Request,
+        response: Response,
     ) -> dict[str, str]:
         secret()  # avant le mot de passe : sinon 401 ou 503 dirait s'il est bon
-        if not check_password(formulaire.username, formulaire.password):
+        login = formulaire.username
+        adresse = request.client.host if request.client else "inconnue"
+        # Un login inconnu n'est pas recopié : c'est parfois le mot de passe, tapé trop tôt.
+        trace_login = login if compte_actif(login) else "(compte inconnu)"
+        _limiter_debit(request, login, trace_login, adresse)
+        if not check_password(login, formulaire.password):
+            _tracer_echec(request, trace_login, adresse, "identifiants refusés")
             raise _non_autorise("Identifiant ou mot de passe incorrect")
         response.headers["Cache-Control"] = "no-store"
-        return {"access_token": create_token(formulaire.username), "token_type": "bearer"}
+        return {"access_token": create_token(login), "token_type": "bearer"}
 
     @app.get("/me")
     def me(user: Utilisateur) -> dict[str, str | list[str]]:

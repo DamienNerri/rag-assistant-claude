@@ -44,7 +44,7 @@ def test_not_found_parle_des_documents_accessibles():
 def test_env_example_liste_toutes_les_variables():
     racine = Path(__file__).resolve().parent.parent
     source = (racine / "app" / "config.py").read_text(encoding="utf-8")
-    lues = set(re.findall(r'_(?:str|int|float)\("([A-Z0-9_]+)"', source))
+    lues = set(re.findall(r'_(?:str|int|float|bool)\("([A-Z0-9_]+)"', source))
     exemple = (racine / ".env.example").read_text(encoding="utf-8")
     declarees = set(re.findall(r"^([A-Z0-9_]+)=", exemple, flags=re.MULTILINE))
     assert lues, "aucune variable trouvée dans app/config.py"
@@ -86,3 +86,24 @@ def test_token_minutes_borne(monkeypatch, valeur):
     finally:
         monkeypatch.undo()
         importlib.reload(config)
+
+
+@pytest.mark.parametrize(("nom", "valeur"), [
+    ("MAX_BODY_BYTES", "0"), ("TOKEN_RATE_SECONDS", "0"), ("TOKEN_RATE_PER_ADDRESS", "-1"),
+    ("TOKEN_RATE_PER_LOGIN", "0"), ("API_DOCS", "non"), ("API_DOCS", "0"),
+])
+def test_reglages_de_l_api_bornes(monkeypatch, nom, valeur):
+    """API_DOCS : une faute de frappe ne laisse pas /docs ouvert en silence."""
+    monkeypatch.setenv(nom, valeur)
+    try:
+        with pytest.raises(ValueError, match=nom):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+@pytest.mark.parametrize(("valeur", "attendu"), [("False", False), ("TRUE", True), ("", True)])
+def test_booleen(monkeypatch, valeur, attendu):
+    monkeypatch.setenv("API_DOCS", valeur)
+    assert config._bool("API_DOCS", True) is attendu

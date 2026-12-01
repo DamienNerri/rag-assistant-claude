@@ -37,6 +37,12 @@ def reglages(monkeypatch):
     monkeypatch.setattr(config, "ACCOUNTS_FILE", str(RACINE / "comptes.json"))
     monkeypatch.setattr(config, "NOTION_DATABASE_ID", "base")
     monkeypatch.setattr(config, "NOTION_TOKEN", "")
+    # Limites par défaut, quel que soit le .env.
+    monkeypatch.setattr(config, "API_DOCS", True)
+    monkeypatch.setattr(config, "MAX_BODY_BYTES", 65536)
+    monkeypatch.setattr(config, "TOKEN_RATE_SECONDS", 60)
+    monkeypatch.setattr(config, "TOKEN_RATE_PER_ADDRESS", 20)
+    monkeypatch.setattr(config, "TOKEN_RATE_PER_LOGIN", 5)
 
 
 @pytest.fixture

@@ -29,11 +29,15 @@ class User:
     niveaux: tuple[str, ...]
 
 
+def _lire() -> dict:
+    with Path(config.ACCESS_FILE).open(encoding="utf-8") as fichier:
+        return json.load(fichier)
+
+
 @lru_cache(maxsize=1)
 def _rules() -> dict:
     """Lit le fichier de droits une seule fois."""
-    with Path(config.ACCESS_FILE).open(encoding="utf-8") as fichier:
-        return json.load(fichier)
+    return _lire()
 
 
 def _nom_normalise(chemin: str) -> str:
@@ -66,9 +70,13 @@ def niveau_sql() -> str:
     return _rules()["sql"]
 
 
-def get_user(login: str) -> User:
-    """Renvoie l'utilisateur, ou lève UnknownUserError s'il n'existe pas."""
-    fiche = _rules()["utilisateurs"].get(login)
+def get_user(login: str, relire: bool = False) -> User:
+    """Renvoie l'utilisateur, ou lève UnknownUserError s'il n'existe pas.
+
+    `relire` ignore le cache, sans y toucher (une autre requête y remettrait l'ancien fichier) :
+    un utilisateur ou un niveau retiré l'est alors sans redémarrage.
+    """
+    fiche = (_lire() if relire else _rules())["utilisateurs"].get(login)
     if fiche is None:
         raise UnknownUserError(f"Utilisateur inconnu : {login!r}")
     return User(login=login, role=fiche["role"], niveaux=tuple(fiche["niveaux"]))
