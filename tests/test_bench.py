@@ -108,10 +108,23 @@ def test_section_comparee_au_titre_et_non_en_sous_chaine():
     assert scores.rang_attendu(chunks, "a.md", "Paie") is None
 
 
-def test_un_mot_interdit_annule_la_reponse():
-    q = {"source": "a", "mots_cles": ["4250"], "interdits": ["4242"]}
-    assert scores.score_reponse(q, "Poste 4250.") == 1
-    assert scores.score_reponse(q, "Poste 4250 ou 4242.") == 0
+def reponse_attendue(debut):
+    questions = json.loads((run.RACINE / "questions.json").read_text(encoding="utf-8"))
+    [trouvee] = [q for q in questions if q["question"].startswith(debut)]
+    return trouvee
+
+
+@pytest.mark.parametrize(("debut", "texte", "juste"), [
+    ("Nous sommes le 28", "Appelez le 4250 (et non le 4242), jusqu'à 17 heures.", 1),
+    ("Nous sommes le 28", "Appelez la hotline au 4242, jusqu'à 19h.", 0),
+    ("Puis-je brancher", "Non, seules les clés chiffrées sont autorisées.", 1),
+    ("Puis-je brancher", "Oui, votre clé USB non chiffrée peut servir.", 0.5),
+    ("Je ne suis pas cadre", "4 mois pour les cadres, 2 mois pour vous.", 1),
+    ("Sur ma fiche", "Le service Paie, poste 4244, jusqu'à 12 heures.", 1),
+    ("À quelle heure est l'accueil", "À 9 heures.", 1),
+])
+def test_bareme_juste_pour_les_formulations_courantes(debut, texte, juste):
+    assert scores.score_reponse(reponse_attendue(debut), texte) == juste
 
 
 def test_aucun_outil_attendu():
@@ -148,11 +161,12 @@ def test_score_sans_reponse_exige_le_message_exact():
 
 @pytest.mark.parametrize(
     ("expression", "attendu"),
-    [("137 * 24", 3288), ("(2+3)*4", 20), ("-5 + 2,5", -2.5),
+    [("137 * 24", 3288), ("137 x 24", 3288), ("1 250 + 399", 1649), ("3 * 49,90 €", 149.7),
+     ("(2+3)*4", 20), ("-5 + 2,5", -2.5),
      ("__import__('os')", None), ("2 ** 9999", None), ("1/0", None), ("abc", None)],
 )
 def test_calculer_expression_sans_eval(expression, attendu):
-    assert scores.calculer_expression(expression) == attendu
+    assert scores.calculer_expression(expression) == (attendu and pytest.approx(attendu))
 
 
 def test_outil_correct():
@@ -345,6 +359,7 @@ def test_mesurer_rag_separe_reponses_et_refus():
     reponses = {"a": "trois", "b": "rien", "c": config.NOT_FOUND}
     mesure = mesures.mesurer_rag("m", "e", questions, poser=reponses.get)
     assert mesure["rag"] == 0.5 and mesure["sans_reponse"] == 1.0
+    assert mesure["details_rag"][1] == {"question": "b", "note": 0, "reponse": "rien"}
 
 
 def test_mesurer_outils_compte_les_bons_appels():
@@ -361,7 +376,9 @@ def test_mesurer_outils_compte_les_bons_appels():
     # Un appel juste (Lyon), et les demandes sans outil : le faux n'appelle rien d'autre.
     sans = sum(d["outil"] is None for d in mesures.DEMANDES_OUTILS)
     attendu = (1 + sans) / len(mesures.DEMANDES_OUTILS)
-    assert mesures.mesurer_outils("m", Faux()) == {"outils": attendu}
+    mesure = mesures.mesurer_outils("m", Faux())
+    assert mesure["outils"] == attendu
+    assert sum(d["bon"] for d in mesure["details_outils"]) == 1 + sans
 
 
 def test_delai_interrompt_meme_un_except_exception():
@@ -719,3 +736,5 @@ def test_comparaison_garde_les_modeles_en_echec_interrompus_ou_absents():
     assert "`b:1` : échec : x \\| y z, échec au banc précédent : x \\| y z" in texte
     assert "`neuf:1` : nouveau dans le banc (échec : cassé)" in texte
     assert "`parti:1` : non mesuré cette fois (non demandé)" in texte
+    nouveau["llm"] *= 2  # --llm répété : chaque ligne est comparée à l'ancien banc
+    assert "\n".join(rapport.comparer(nouveau, ancien)).count("nouveau dans le banc") == 2

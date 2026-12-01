@@ -14,7 +14,7 @@ OPERATIONS = {
 
 def normaliser(texte: str) -> str:
     """Minuscules, sans accents ni espaces multiples (insécables compris)."""
-    plat = unicodedata.normalize("NFD", texte.lower())
+    plat = unicodedata.normalize("NFD", texte.lower().replace("’", "'"))
     sans = "".join(c for c in plat if unicodedata.category(c) != "Mn")
     return re.sub(r"\s+", " ", sans).strip()
 
@@ -40,8 +40,6 @@ def score_reponse(question: dict, texte: str) -> float:
     """1 si la réponse est complète ; sans réponse attendue, 1 si le LLM dit ne pas trouver."""
     if question["source"] is None:
         return float(texte == config.NOT_FOUND)
-    if any(contient(texte, interdit) for interdit in question.get("interdits", [])):
-        return 0.0  # la valeur piège est citée (4242 quand 4250 est attendu)
     return score_mots_cles(texte, question["mots_cles"])
 
 
@@ -93,7 +91,10 @@ def calculer_expression(expression: str) -> float | None:
         raise ValueError("expression non prise en charge")
 
     try:
-        propre = expression.replace(",", ".").replace("×", "*").replace("÷", "/").strip()
+        # Écritures courantes d'un modèle : « 137 x 24 », « 1 250 + 399 », « 3 * 49,90 € ».
+        propre = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", expression.replace("€", ""))
+        propre = re.sub(r"(?<=\d)[\s\u202f]+(?=\d{3}\b)", "", propre)
+        propre = propre.replace(",", ".").replace("×", "*").replace("÷", "/").strip()
         return valeur(ast.parse(propre, mode="eval").body)
     except (ValueError, SyntaxError, ZeroDivisionError, RecursionError, OverflowError, MemoryError):
         return None

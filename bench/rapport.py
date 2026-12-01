@@ -155,12 +155,14 @@ def comparer(resultats: dict, precedent: dict | None) -> list[str]:
     for genre, cles in mesures.items():
         anciens = {e["tag"]: e for e in precedent.get(genre, [])}
         for nouveau in resultats[genre]:
-            ancien = anciens.pop(nouveau["tag"], None)
-            lignes += _comparer_modele(nouveau, ancien, cles)
+            lignes += _comparer_modele(nouveau, anciens.get(nouveau["tag"]), cles)
         # Reste : mesuré la dernière fois, absent cette fois (désinstallé, écarté par une option…).
         raisons = {i["tag"]: i["raison"] for i in resultats["ignores"]}
-        lignes += [f"- `{tag}` : non mesuré cette fois ({raisons.get(tag, 'non demandé')})."
-                   for tag in anciens]
+        mesures_ici = {e["tag"] for e in resultats[genre]}
+        lignes += [
+            f"- `{tag}` : non mesuré cette fois ({_cellule(raisons.get(tag, 'non demandé'))})."
+            for tag in anciens if tag not in mesures_ici
+        ]
     return lignes
 
 

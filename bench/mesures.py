@@ -93,13 +93,14 @@ def mesurer_embedding(tag: str, questions: list[dict], embed_model=None) -> dict
     indexation = time.perf_counter() - depart
 
     chercheur = index.as_retriever(similarity_top_k=K_MAX)
-    rangs, durees = [], []
+    rangs, durees, details = [], [], []
     for question in (q for q in questions if q["source"] is not None):
         depart = time.perf_counter()
         noeuds = chercheur.retrieve(question["question"])
         durees.append(time.perf_counter() - depart)
         chunks = [(n.node.get_content(), n.node.metadata) for n in noeuds]
         rangs.append(scores.rang_attendu(chunks, question["source"], question["section"]))
+        details.append({"question": question["question"], "rang": rangs[-1]})
     if not rangs:
         raise RuntimeError("aucune question avec une source attendue")
     return {
@@ -108,6 +109,7 @@ def mesurer_embedding(tag: str, questions: list[dict], embed_model=None) -> dict
         "mrr": scores.mrr(rangs),
         "indexation_s": indexation,
         "requete_s": mean(durees),
+        "details_recherche": details,
     }
 
 
@@ -129,17 +131,19 @@ def mesurer_rag(tag: str, embed_tag: str, questions: list[dict], poser=None) -> 
     """Qualité RAG. `poser(question)` renvoie le texte de la réponse (les tests le simulent)."""
     if poser is None:
         poser = _poser_avec_rag(tag, embed_tag)
-    notes_reponse, notes_vide, durees = [], [], []
+    notes_reponse, notes_vide, durees, details = [], [], [], []
     for question in questions:
         depart = time.perf_counter()
         texte = poser(question["question"])
         durees.append(time.perf_counter() - depart)
         note = scores.score_reponse(question, texte)
         (notes_vide if question["source"] is None else notes_reponse).append(note)
+        details.append({"question": question["question"], "note": note, "reponse": texte})
     return {
         "rag": mean(notes_reponse) if notes_reponse else None,
         "sans_reponse": mean(notes_vide) if notes_vide else None,
         "reponse_s": mean(durees),
+        "details_rag": details,
     }
 
 
@@ -175,7 +179,7 @@ DEMANDES_OUTILS = [
      "outil": "calculer", "argument": "expression", "resultat": 1649},
     {"demande": "Combien font 980 divisé par 7 ?",
      "outil": "calculer", "argument": "expression", "resultat": 140},
-    {"demande": "Ajoute 18 et 24, puis multiplie le tout par 3.",
+    {"demande": "Calcule (18 + 24) multiplié par 3.",
      "outil": "calculer", "argument": "expression", "resultat": 126},
     {"demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
      "outil": "calculer", "argument": "expression", "resultat": 149.7},
@@ -196,8 +200,11 @@ DEMANDES_OUTILS = [
 def mesurer_outils(tag: str, modele=None) -> dict:
     config.OLLAMA_MODEL = tag
     modele = (modele or get_chat_model()).bind_tools([calculer, rechercher_clients])
-    bons = 0
+    bons, details = 0, []
     for demande in DEMANDES_OUTILS:
         reponse = modele.invoke(demande["demande"])
-        bons += scores.outil_correct(reponse.tool_calls, demande)
-    return {"outils": bons / len(DEMANDES_OUTILS)}
+        bon = scores.outil_correct(reponse.tool_calls, demande)
+        bons += bon
+        appels = [{"name": a.get("name"), "args": a.get("args")} for a in reponse.tool_calls]
+        details.append({"demande": demande["demande"], "bon": bon, "appels": appels})
+    return {"outils": bons / len(DEMANDES_OUTILS), "details_outils": details}
