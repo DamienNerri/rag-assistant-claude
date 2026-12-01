@@ -53,7 +53,11 @@ class QdrantBackend:
         from qdrant_client import models
 
         if self._cible() is not None:
-            self.client.update_collection_aliases([self._sans_alias(models)])
+            self.client.update_collection_aliases([
+                models.DeleteAliasOperation(
+                    delete_alias=models.DeleteAlias(alias_name=self.collection_name)
+                )
+            ])
         self._supprimer(self.collection_name)
         self._nettoyer()
 
@@ -64,20 +68,16 @@ class QdrantBackend:
                 return alias.collection_name
         return None
 
-    def _sans_alias(self, models):
-        return models.DeleteAliasOperation(
-            delete_alias=models.DeleteAlias(alias_name=self.collection_name)
-        )
-
     def _supprimer(self, nom: str) -> None:
         if self.client.collection_exists(nom):
             self.client.delete_collection(nom)
 
-    def _nettoyer(self, garder: str | None = None) -> None:
-        """Supprime les versions de CET index : l'ancienne, et les restes d'essais ratés."""
+    def _nettoyer(self) -> None:
+        """Supprime les versions de CET index, sauf celle en service : l'ancienne, les restes."""
         version = re.compile(re.escape(self.collection_name) + "__v_[0-9a-f]{8}")
         for collection in self.client.get_collections().collections:
-            if collection.name != garder and version.fullmatch(collection.name):
+            # Cible relue à chaque fois : une autre réindexation a pu basculer entre-temps.
+            if version.fullmatch(collection.name) and collection.name != self._cible():
                 self._supprimer(collection.name)
 
     def preparer(self):
@@ -94,20 +94,18 @@ class QdrantBackend:
         from qdrant_client import models
 
         _verifier(self.client.count(self._nouvelle, exact=True).count, attendus)
-        operations = [
+        if self._cible() is None:
+            # Index d'avant les alias : un alias ne peut pas porter le nom d'une collection.
+            self._supprimer(self.collection_name)
+        # Remplace la cible d'un alias existant ; refusé, sans effet, si la nouvelle a disparu.
+        self.client.update_collection_aliases([
             models.CreateAliasOperation(
                 create_alias=models.CreateAlias(
                     collection_name=self._nouvelle, alias_name=self.collection_name
                 )
             )
-        ]
-        if self._cible() is not None:
-            operations.insert(0, self._sans_alias(models))
-        else:
-            # Index d'avant les alias : un alias ne peut pas porter le nom d'une collection.
-            self._supprimer(self.collection_name)
-        self.client.update_collection_aliases(operations)
-        self._nettoyer(garder=self._nouvelle)
+        ])
+        self._nettoyer()
 
     def store(self):
         """Renvoie le QdrantVectorStore de LlamaIndex branché sur l'index en service."""
@@ -156,12 +154,13 @@ class PgVectorBackend:
     def __init__(self, engine=None, collection_name: str | None = None):
         from sqlalchemy import create_engine
 
-        # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 caractères de
+        # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 octets de
         # PostgreSQL, et un autre index ne doit pas porter le nom de la table de travail.
         nom = collection_name or config.COLLECTION_NAME
-        if len(nom) > PG_NOM_MAX or nom.lower().endswith(PG_TRAVAIL) or "%" in nom:
+        octets = len(nom.lower().encode())
+        if octets > PG_NOM_MAX or nom.lower().endswith(PG_TRAVAIL) or "%" in nom:
             raise ValueError(
-                f"COLLECTION_NAME : {PG_NOM_MAX} caractères au plus avec pgvector, "
+                f"COLLECTION_NAME : {PG_NOM_MAX} octets au plus avec pgvector, "
                 f"sans « % » et sans finir par « {PG_TRAVAIL} »"
             )
         # PGVectorStore met le nom en minuscules et le préfixe : exists() doit viser cette table.

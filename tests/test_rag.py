@@ -427,6 +427,30 @@ def test_two_reindexations_at_once_never_mix(memory_backend):
     assert niveaux == ["rh"]
 
 
+def test_two_switches_at_once_keep_an_index(memory_backend, monkeypatch):
+    """A bascule, B bascule, A nettoie puis B nettoie : la version en service survit."""
+    client = memory_backend.client
+    a, b = QdrantBackend(client=client), QdrantBackend(client=client)
+    for backend in (a, b):
+        [chunk] = split([make_document("Texte.", ("x",), source="a.txt", niveau="rh")])
+        chunk.embedding = [1.0, 0.0]
+        backend.preparer().add([chunk])
+    nettoyer = a._nettoyer
+
+    def b_bascule_puis_a_nettoie():
+        b.basculer(1)
+        nettoyer()
+
+    # B bascule juste avant le nettoyage de A, et le sien est retardé après celui de A.
+    nettoyer_b = b._nettoyer
+    monkeypatch.setattr(b, "_nettoyer", lambda: None)
+    monkeypatch.setattr(a, "_nettoyer", b_bascule_puis_a_nettoie)
+    a.basculer(1)
+    nettoyer_b()
+    assert _collections(memory_backend) == [b._nouvelle]
+    assert _nb_points(memory_backend) == 1
+
+
 def test_foreign_collections_are_never_deleted(mock_models, memory_backend, dossier_exemple):
     """Alias posé par quelqu'un d'autre, noms voisins : on n'efface que nos versions."""
     client, nom = memory_backend.client, memory_backend.collection_name

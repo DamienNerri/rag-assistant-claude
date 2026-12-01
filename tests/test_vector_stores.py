@@ -298,10 +298,10 @@ def test_pgvector_premiere_indexation(sqlite):
 
 @pytest.mark.parametrize(("nom", "valide"), [
     ("a" * 54, True), ("a" * 55, False), ("docs__n", False), ("Docs__N", False), ("docs_n", True),
-    ("a%b", False),
+    ("a%b", False), ("é" * 27, True), ("é" * 28, False),
 ])
 def test_pgvector_nom_de_collection(nom, valide):
-    """54 caractères : au-delà, PostgreSQL refuserait l'index de la table de travail."""
+    """54 octets : au-delà, PostgreSQL refuserait l'index de la table de travail."""
     if not valide:
         with pytest.raises(ValueError, match="COLLECTION_NAME"):
             PgVectorBackend(collection_name=nom)
@@ -309,6 +309,7 @@ def test_pgvector_nom_de_collection(nom, valide):
     table = PgVectorBackend(collection_name=nom)._store(f"{nom}__n")._table_class.__table__
     for objet in (table, *table.indexes):
         postgresql.dialect().validate_identifier(objet.name)
+        assert len(objet.name.encode()) <= 63
 
 
 def test_pgvector_reset_supprime_aussi_le_reste(pg, sqlite):
