@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import threading
 import time
 
 import httpx
@@ -368,3 +369,190 @@ def test_pas_de_reponse_si_le_journal_echoue(audit, monkeypatch):
     monkeypatch.setattr(audit, "record", echec)
     with pytest.raises(OSError, match="disque plein"):
         orchestrateur("alice", audit, AIMessage("rien")).ask("x")
+
+
+ABSENT = "Attention, critère absent de la question"
+
+
+@pytest.mark.parametrize(("question", "criteres", "absents"), [
+    ("Quels sont les clients actifs ?", {"statut": "Actif", "licence_payee": "Non"},
+     "licence payée"),
+    ("Qui n'a pas payé ?", {"licence_payee": "Non", "statut": "Actif"}, "statut"),
+    ("Liste des clients", {"statut": "Actif", "licence_payee": "Non"}, "statut, licence payée"),
+    ("Les clients actifs", {"nom": "Garage Lemaire"}, "nom"),
+    ("Quels sont les clients actifs ?", {"statut": "Actif"}, ""),
+    ("Les clients RESILIES", {"statut": "Résilié"}, ""),
+    ("Quels clients sont en attente ?", {"statut": "En attente"}, ""),
+    ("Le garage lemaire est-il à jour ?", {"nom": "Garage Lemaire"}, ""),
+    ("Quelles licences sont impayées ?", {"licence_payee": "Non"}, ""),
+    ("Qui doit encore régler sa facture ?", {"licence_payee": "Non"}, ""),
+    ("Qui est en retard ?", {"licence_payee": "Non"}, ""),
+    ("Qui doit encore de l'argent ?", {"licence_payee": "Non"}, ""),
+    ("Quels sont les mauvais payeurs ?", {"licence_payee": "Non"}, ""),
+    ("Les clients du pays basque", {"licence_payee": "Non"}, "licence payée"),
+    ("Quels clients ?", {"nom": "*"}, "nom"),
+    ("Quels clients ?", {"statut": "-"}, "statut"),
+    ("Garage Martin ?", {"nom": "Garage Lemaire"}, "nom"),
+    ("Les clients résiliants", {"statut": "Résilié"}, ""),
+    ("Les clients resignés", {"statut": "Résilié"}, "statut"),
+])
+def test_critere_absent_de_la_question_signale(audit, question, criteres, absents):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **criteres), notion=FakeNotion())
+    derniere = orch.ask(question).text.splitlines()[-1]
+    if absents:
+        assert derniere.startswith(f"{ABSENT} : {absents}. Critères appliqués : ")
+    else:
+        assert derniere.startswith("Critères appliqués : ")
+
+
+@pytest.mark.parametrize("champ", ["nom", "statut"])
+def test_critere_sans_caractere_non_imprimable(audit, champ):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **{champ: "\x1b[31mGa\ud800rage\u202e"}),
+                         notion=FakeNotion())
+    texte = orch.ask("?").text
+    assert texte.endswith("= [31mGarage")
+    assert all(ligne.isprintable() for ligne in texte.splitlines())
+
+
+@pytest.mark.parametrize("champ", ["nom", "statut", "licence_payee"])
+@pytest.mark.parametrize(
+    "valeur", [10**5000, [10**5000], -(10**5000), "\x1b", "\ud800"],
+    ids=["entier", "liste", "negatif", "esc", "surrogate"],
+)
+def test_aucun_critere_ne_leve_d_exception(audit, champ, valeur):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **{champ: valeur}), notion=FakeNotion())
+    assert orch.ask("?").text.endswith("Critères appliqués : aucun")
+
+
+def test_entier_geant_hors_des_criteres(audit):
+    """Même protection pour les autres agents et pour l'orchestrateur."""
+    geant = 10**5000
+    orch = orchestrateur("david", audit, appel("agent_audit", question=geant),
+                         appel("statistiques_questions", jours=geant),
+                         appel("calculer", expression=geant))
+    assert "7 derniers jours" in orch.ask("?").text
+    assert orch.ask("?").text.startswith("Expression refusée")
+
+
+@pytest.mark.parametrize(("expression", "message"), [
+    ("12,5 * 2", "avec un point (12.5)"), ("12 000 / 4", "sans espace (12000)"),
+    ("12\u202f000 + 1", "sans espace (12000)"), ("12\u00a0000,5", "avec un point (12.5)"),
+    ("12 ,5", "avec un point (12.5)"), ("12\u2009000", "sans espace (12000)"),
+    ("max(1,2)", "nombres, + - * /"), ("1,5" + "0" * 200, "nombres, + - * /"),
+])
+def test_calculer_explique_le_refus(audit, expression, message):
+    orch = orchestrateur("alice", audit, appel("calculer", expression=expression))
+    texte = orch.ask("?").text
+    assert texte.startswith("Expression refusée") and message in texte
+
+
+def ollama(*reponses):
+    """Vrai ChatOllama, sur un transport simulé : aucune connexion."""
+    from langchain_ollama import ChatOllama
+
+    suite = iter(reponses)
+    transport = httpx.MockTransport(lambda requete: httpx.Response(200, text=next(suite)))
+    return ChatOllama(model="faux", client_kwargs={"transport": transport})
+
+
+def ligne_ollama(outil, arguments):
+    return (
+        '{"model": "faux", "done": true, "done_reason": "stop", "message": {"role": "assistant",'
+        ' "content": "", "tool_calls": [{"function": {"name": "' + outil + '", "arguments": '
+        + arguments + "}}]}}\n"
+    )
+
+
+@pytest.mark.parametrize("arguments", [
+    '{"nom": ' + "9" * 5000 + "}", '{"nom": "' + "9" * 5000 + '"}',
+    '{"nom": "' + "[" * 200_000 + '"}', '{"nom": "{{}}"}', '{"nom": "' + "-" * 9000 + '1"}',
+], ids=["nombre", "chaine", "crochets", "accolades", "tirets"])
+@pytest.mark.parametrize("agent", [True, False])
+def test_reponse_illisible_d_ollama(audit, agent, arguments):
+    """La lecture échoue avant tout outil : message clair, question journalisée."""
+    debut = [ligne_ollama("agent_clients", "{}")] if agent else []
+    modele_ollama = ollama(*debut, ligne_ollama("rechercher_clients", arguments))
+    orch = Orchestrator(FauxMoteur(), get_user("chloe"), audit, modele_ollama, FakeNotion())
+    assert orch.ask("?").text == config.NOT_UNDERSTOOD
+    assert journal(audit) == [("chloe", "?", ["clients"] if agent else [], [])]
+
+
+@pytest.mark.parametrize("erreur", [ValueError, TypeError])
+def test_autre_erreur_du_modele_visible(audit, erreur):
+    class Faux(FauxModele):
+        def _generate(self, *args, **kwargs):
+            raise erreur("réglage faux")
+
+    orch = Orchestrator(FauxMoteur(), get_user("alice"), audit,
+                        Faux(messages=iter([]), vus=[], outils=[]))
+    with pytest.raises(erreur, match="réglage faux"):
+        orch.ask("?")
+
+
+@pytest.mark.parametrize("cas", ["illisible", "boucle"])
+def test_panne_visible_meme_si_un_autre_agent_echoue(audit, cas):
+    """Documents en panne, Clients illisible ou en boucle, ensemble : la panne l'emporte."""
+
+    class Illisible(FauxModele):
+        def _generate(self, messages, *args, **kwargs):
+            prompt = messages[0].content
+            if prompt == config.CLIENTS_PROMPT and cas == "boucle":
+                return FauxModele(messages=iter([appel("inconnu")]), vus=[], outils=[])._generate(
+                    messages
+                )
+            if prompt == config.CLIENTS_PROMPT:
+                raise ValueError("Exceeds the limit for integer string conversion")
+            if prompt == config.DOCUMENTS_PROMPT:
+                time.sleep(0.5)  # l'échec de Clients arrive en premier
+                return FauxModele(
+                    messages=iter([appel("rechercher_documents")]), vus=[], outils=[]
+                )._generate(messages)
+            return super()._generate(messages, *args, **kwargs)
+
+    premier = ensemble(appel("calculer", expression="1+1"), appel("agent_clients"),
+                       appel("agent_documents"))
+    orch = Orchestrator(MoteurEnPanne(), get_user("chloe"), audit,
+                        Illisible(messages=iter([premier]), vus=[], outils=[]), FakeNotion())
+    with pytest.raises(ConnectionError, match="Qdrant arrêté"):
+        orch.ask("?")
+
+
+def test_recursion_du_moteur_visible(audit):
+    class Moteur:
+        def ask(self, question, user):
+            raise RecursionError("bug")
+
+    orch = orchestrateur("alice", audit, appel("agent_documents"), appel("rechercher_documents"),
+                         moteur=Moteur())
+    with pytest.raises(RecursionError, match="bug"):
+        orch.ask("?")
+
+
+@pytest.mark.parametrize("mot", [
+    "licences", "paye", "payants", "paiement", "impayes", "facture", "regler", "dettes",
+    "solde", "retards", "doit", "doivent",
+])
+def test_chaque_mot_de_la_licence(mot):
+    assert agents._dans_la_question("licence payée", "Non", f"Qui ? {mot}")
+
+
+def test_argument_trop_imbrique(audit):
+    valeur = []
+    for _ in range(100_000):
+        valeur = [valeur]
+    assert agents._affichable(valeur) is None
+
+
+def test_verrou_de_trace():
+    """Tant qu'un autre thread tient le verrou, les sources ne sont pas modifiées."""
+    trace = Trace(sources=["a"])
+    fil = threading.Thread(target=trace.ajouter_sources, args=(["a", "b"],), daemon=True)
+    with trace.verrou:
+        fil.start()
+        fil.join(0.2)
+        assert fil.is_alive() and trace.sources == ["a"]
+    fil.join(5)
+    assert not fil.is_alive() and trace.sources == ["a", "b"]

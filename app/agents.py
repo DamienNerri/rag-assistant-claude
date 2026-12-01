@@ -11,12 +11,14 @@ import math
 import operator
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Annotated, Any
 
 import httpx
 from langchain.agents import create_agent
+from langchain.agents.middleware import wrap_model_call, wrap_tool_call
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
@@ -26,7 +28,7 @@ from pydantic import WithJsonSchema
 from app import config
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
-from app.clients import search_clients
+from app.clients import search_clients, une_ligne
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -40,8 +42,17 @@ EXPRESSION_MAX = 200
 # Ni lettre, ni commentaire, ni retour à la ligne : l'expression affichée n'est jamais du texte.
 EXPRESSION_REFUSEE = "Expression refusée : nombres, + - * / et parenthèses seulement."
 EXPRESSION = re.compile(r"[0-9. ()+\-*/]+")
+EXPRESSION_VIRGULE = (
+    "Expression refusée : écrivez les décimales avec un point (12.5), pas une virgule."
+)
+EXPRESSION_ESPACE = "Expression refusée : écrivez les nombres sans espace (12000)."
 JOURS = 7
 CRITERE_MAX = 100
+# Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
+MOTS_LICENCE = (
+    "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
+    "retard", "doit", "doiv",
+)
 
 # Annoncés au modèle avec leur type, mais jamais refusés par Pydantic : avec return_direct,
 # une erreur de validation finirait la question sans nouvel essai. Le code convertit.
@@ -49,12 +60,47 @@ Texte = Annotated[Any, WithJsonSchema({"type": "string"})]
 Entier = Annotated[Any, WithJsonSchema({"type": "integer"})]
 
 
+def _affichable(valeur):
+    """None si Python refuse de l'écrire : entier de plus de 4300 chiffres, imbrication extrême."""
+    try:
+        str(valeur)
+    except (ValueError, RecursionError):
+        return None
+    return valeur
+
+
+class ReponseIllisibleError(Exception):
+    """Le modèle a envoyé des arguments d'outil que le client ne sait pas lire."""
+
+
+@wrap_model_call
+def _reponse_lisible(request, handler):
+    """Ollama : un nombre géant, « {{}} »… font échouer la lecture, avant tout outil."""
+    try:
+        return handler(request)
+    except (RecursionError, MemoryError) as erreur:  # MemoryError : pile de l'analyseur
+        raise ReponseIllisibleError from erreur
+    except (ValueError, TypeError) as erreur:
+        # Seulement ces messages : un réglage faux doit rester visible.
+        if not any(m in str(erreur) for m in ("integer string conversion", "unhashable type")):
+            raise
+        raise ReponseIllisibleError from erreur
+
+
+@wrap_tool_call
+def _sans_entier_geant(request, handler):
+    """Avant l'outil : LangChain écrit lui-même les arguments en texte, et lèverait."""
+    appel = request.tool_call
+    args = {nom: _affichable(valeur) for nom, valeur in appel["args"].items()}
+    return handler(request.override(tool_call={**appel, "args": args}))
+
+
 def _critere(valeur) -> str:
     """Texte court, sur une ligne ; None, « null », un objet ou un booléen comptent comme vide."""
     if isinstance(valeur, list):
         valeur = valeur[0] if len(valeur) == 1 else None
     if isinstance(valeur, str | int | float) and not isinstance(valeur, bool):
-        texte = " ".join(str(valeur).split())[:CRITERE_MAX]
+        texte = une_ligne(str(valeur))[:CRITERE_MAX].strip()
         return "" if texte.casefold() in ("null", "none") else texte
     return ""
 
@@ -69,6 +115,25 @@ def _oui_non(valeur) -> str:
     return {"true": "Oui", "false": "Non"}.get(texte.casefold(), texte)
 
 
+def _mots(texte: str) -> list[str]:
+    """Mots en minuscules, sans accent."""
+    sans_accent = unicodedata.normalize("NFKD", texte.casefold())
+    return re.findall(r"\w+", "".join(c for c in sans_accent if not unicodedata.combining(c)))
+
+
+def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
+    """Le critère se retrouve-t-il dans la question ? Approximatif : sert à prévenir, pas à filtrer.
+
+    Le début des mots suffit (« actifs » pour Actif) ; la licence se reconnaît à son vocabulaire.
+    """
+    mots = _mots(question)
+    if critere == "licence payée":
+        return any(mot.startswith(MOTS_LICENCE) for mot in mots)
+    debuts = [mot[: max(4, len(mot) - 2)] for mot in _mots(valeur)]
+    # Un critère sans mot (« * ») n'est jamais dans la question.
+    return bool(debuts) and all(any(m.startswith(d) for m in mots) for d in debuts)
+
+
 def _calculer(noeud):
     if isinstance(noeud, ast.Constant) and type(noeud.value) in (int, float):
         return noeud.value
@@ -81,6 +146,13 @@ def _calculer(noeud):
 
 def safe_eval(expression: str) -> int | float:
     """Nombres, + - * /, parenthèses et signe moins ; tout le reste lève ValueError."""
+    # Message précis seulement pour un calcul mal écrit, jamais pour du texte.
+    if (isinstance(expression, str) and len(expression) <= EXPRESSION_MAX
+            and re.fullmatch(r"[0-9.,()+\-*/\s]+", expression)):
+        if re.search(r"[0-9]\s*,\s*[0-9]", expression):
+            raise ValueError(EXPRESSION_VIRGULE)
+        if re.search(r"[0-9]\s+[0-9]", expression):
+            raise ValueError(EXPRESSION_ESPACE)
     try:
         if (not isinstance(expression, str) or len(expression) > EXPRESSION_MAX
                 or not EXPRESSION.fullmatch(expression)):
@@ -121,6 +193,12 @@ class Trace:
             self.sources = list(dict.fromkeys([*self.sources, *sources]))
 
 
+def _agent(model, outils: list, prompt: str):
+    return create_agent(
+        model, outils, system_prompt=prompt, middleware=[_reponse_lisible, _sans_entier_geant]
+    )
+
+
 def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
     """Agent Documents, pour un utilisateur fixé par le code."""
 
@@ -132,7 +210,7 @@ def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
         trace.ajouter_sources(reponse.sources)
         return reponse.text
 
-    return create_agent(model, [rechercher_documents], system_prompt=config.DOCUMENTS_PROMPT)
+    return _agent(model, [rechercher_documents], config.DOCUMENTS_PROMPT)
 
 
 def clients_agent(model, trace: Trace, notion_client=None):
@@ -160,9 +238,13 @@ def clients_agent(model, trace: Trace, notion_client=None):
         # Affichés : un petit modèle ajoute parfois un critère qui n'est pas dans la question.
         criteres = {"nom": nom, "statut": statut, "licence payée": licence_payee}
         appliques = ", ".join(f"{c} = {v}" for c, v in criteres.items() if v)
-        return f"{texte}\nCritères appliqués : {appliques or 'aucun'}"
+        absents = ", ".join(
+            c for c, v in criteres.items() if v and not _dans_la_question(c, v, trace.question)
+        )
+        alerte = f"Attention, critère absent de la question : {absents}. " if absents else ""
+        return f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
 
-    return create_agent(model, [rechercher_clients], system_prompt=config.CLIENTS_PROMPT)
+    return _agent(model, [rechercher_clients], config.CLIENTS_PROMPT)
 
 
 def audit_agent(model, audit: AuditLog):
@@ -186,9 +268,7 @@ def audit_agent(model, audit: AuditLog):
         except ValueError as erreur:
             return str(erreur)
 
-    return create_agent(
-        model, [statistiques_questions, consultations], system_prompt=config.AUDIT_PROMPT
-    )
+    return _agent(model, [statistiques_questions, consultations], config.AUDIT_PROMPT)
 
 
 def _poser(agent, question: str) -> list:
@@ -201,7 +281,14 @@ def _poser(agent, question: str) -> list:
 def delegate(nom: str, agent, trace: Trace) -> str:
     """Pose la question d'ORIGINE à l'agent ; sa réponse vient de ses outils, telle quelle."""
     trace.agents.append(nom)  # avant l'appel : un échec doit se voir dans le journal
-    appels = [m for m in _poser(agent, trace.question) if isinstance(m, ToolMessage)]
+    try:
+        messages = _poser(agent, trace.question)
+    except (GraphRecursionError, ReponseIllisibleError):
+        # Ici et pas plus haut : l'erreur d'un autre agent, lancé en même temps, reste visible.
+        # Ce qui est déjà obtenu par cet agent n'est pas gardé : il n'est pas allé au bout.
+        trace.ajouter(nom, config.NOT_UNDERSTOOD)
+        return config.NOT_UNDERSTOOD
+    appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
     # Sans résultat d'outil, la réponse serait une invention du modèle.
     for texte in textes or [config.NOT_UNDERSTOOD if appels else config.NOT_FOUND]:
@@ -268,13 +355,11 @@ class Orchestrator:
     def _repondre(self, trace: Trace) -> Answer:
         if not trace.question.strip():
             return Answer(config.NOT_FOUND)
-        agent = create_agent(
-            self.model, self._outils(trace), system_prompt=config.ORCHESTRATOR_PROMPT
-        )
+        agent = _agent(self.model, self._outils(trace), config.ORCHESTRATOR_PROMPT)
         try:
             _poser(agent, trace.question)
-        except GraphRecursionError:
-            # Le modèle boucle : on garde ce qui est déjà obtenu.
+        except (GraphRecursionError, ReponseIllisibleError):
+            # Le modèle boucle ou répond n'importe quoi : on garde ce qui est déjà obtenu.
             if not trace.resultats:
                 return Answer(config.NOT_UNDERSTOOD)
         # Les résultats partent tels quels, sans réécriture par le modèle. Sans aucun
