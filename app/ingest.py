@@ -10,12 +10,16 @@ import uuid
 
 from llama_index.core import StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import MarkdownNodeParser, SentenceSplitter
-from llama_index.core.schema import NodeRelationship
+from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
 from app.loaders import doc_id, load_all
 from app.models import get_embed_model
 from app.vector_stores import get_backend
+
+
+class EmbeddingError(Exception):
+    """Vecteurs inutilisables : réindexer échouerait après avoir vidé la base."""
 
 
 def _stable_id(i: int, parent) -> str:
@@ -63,6 +67,30 @@ def split(documents):
     return nodes
 
 
+def _vectoriser(nodes, embed_model, dimension: int | None):
+    """Remplit `embedding` de chaque chunk, ou lève EmbeddingError si un vecteur est faux.
+
+    `dimension` est celle que la base impose, None si elle les accepte toutes.
+    """
+    vecteurs = embed_model.get_text_embedding_batch(
+        [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes]
+    )
+    if len(vecteurs) != len(nodes):
+        raise EmbeddingError(
+            f"Le modèle d'embeddings a renvoyé {len(vecteurs)} vecteurs pour {len(nodes)} "
+            "textes. Index conservé ; vérifiez EMBED_MODEL."
+        )
+    for node, vecteur in zip(nodes, vecteurs, strict=True):
+        attendue = dimension or len(vecteurs[0] or ())
+        if not vecteur or len(vecteur) != attendue:
+            raise EmbeddingError(
+                f"Vecteur de dimension {len(vecteur or ())} au lieu de {attendue or 'non nulle'} "
+                f"({node.metadata.get('source', 'source inconnue')}). Index conservé ; "
+                "vérifiez EMBED_MODEL et EMBED_DIM."
+            )
+        node.embedding = vecteur
+
+
 def build_index(reindex: bool = False, backend=None, embed_model=None):
     """Charge l'index existant, ou (ré)indexe tous les documents de DOCUMENTS_DIR.
 
@@ -75,9 +103,11 @@ def build_index(reindex: bool = False, backend=None, embed_model=None):
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 
     # Lire, découper et vectoriser avant de vider : un dossier absent, un fichier illisible
-    # ou un modèle d'embeddings arrêté ne coûte pas l'index. L'écriture, elle, vient après.
+    # ou des vecteurs manquants ou faux ne coûtent pas l'index. L'écriture, elle, vient après.
     documents = load_all()
-    nodes = embed_model(split(documents))  # remplit embedding : l'index ne le recalcule pas
+    nodes = split(documents)
+    # Remplit embedding : l'index ne le recalcule pas.
+    _vectoriser(nodes, embed_model, backend.dimension)
     backend.reset()
     if not documents:
         print(f"Aucun document à indexer dans {config.DOCUMENTS_DIR}")

@@ -30,7 +30,7 @@ TECHNICAL_KEYS = ["niveau", "methode", "url"]
 
 
 class DocumentsDirError(Exception):
-    """DOCUMENTS_DIR absent ou illisible : à ne pas confondre avec un dossier vide."""
+    """DOCUMENTS_DIR ou sous-dossier illisible : à ne pas confondre avec un dossier vide."""
 
 
 def doc_id(*parts) -> str:
@@ -225,18 +225,28 @@ LOADERS: dict[str, Callable[[Path], list[Document]]] = {
 
 def load_folder(directory) -> list[Document]:
     """Lit récursivement, dans l'ordre alphabétique, les fichiers d'un format connu."""
+
+    def echec(erreur: OSError):
+        raise erreur  # sans on_error, walk ignorerait un dossier illisible
+
     try:
-        os.listdir(directory)  # rglob rendrait une liste vide au lieu d'une erreur
+        os.listdir(directory)  # Path("") serait le dossier courant
+        chemins = sorted(
+            dossier / nom
+            for dossier, _, noms in Path(directory).walk(on_error=echec)
+            for nom in noms
+            if (dossier / nom).is_file()
+        )
     except OSError as erreur:
         raise DocumentsDirError(
-            f"Dossier des documents illisible : {str(directory)!r} "
+            f"Dossier des documents illisible : {str(erreur.filename or directory)!r} "
             f"({erreur.strerror}). Vérifiez DOCUMENTS_DIR."
         ) from erreur
     documents = []
-    for path in sorted(Path(directory).rglob("*")):
+    for path in chemins:
         loader = LOADERS.get(path.suffix.lower())
         # « ~$… » : verrou laissé par Word ou Excel quand le fichier est ouvert.
-        if loader is None or not path.is_file() or path.name.startswith("~$"):
+        if loader is None or path.name.startswith("~$"):
             continue
         print(f"Lecture : {path.name}")
         documents.extend(loader(path))
