@@ -83,7 +83,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 
 ### Modèles
 
-`qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac, voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
+`qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac (`qwen3.5:9b` à égalité avec `ministral-3:8b`, qui ne swappe pas : choix à valider), voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
 
 ## 6. Chiffres mesurés
 

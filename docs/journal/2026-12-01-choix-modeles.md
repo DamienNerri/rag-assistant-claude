@@ -44,11 +44,13 @@ python main.py -u alice -q "Quel jour la présence au bureau est-elle obligatoir
 | qwen3.5:9b | 20.2, 20.5, 20.4 | 816, 400, 198 Mo |
 | ministral-3:8b | 16.2, 16.2, 16.2 | 0, 0, 0 Mo |
 
-Un premier essai (non alterné) donnait 1 Go pour qwen3.5 et 0 pour ministral. Le banc donnait 10.3 tokens/s à ministral, en dessous des 15 visés : deux conditions différentes, 16.2 se mesure avec le réglage de l'application.
+Un premier essai (non alterné) donnait 1 Go pour qwen3.5 et 0 pour ministral. Au banc, ministral fait 10.3 tokens/s (TKT-18) et 11.94 (banc 3), avec les mêmes réglages (`num_ctx` 8192, `think` coupé) : **l'écart avec 16.2 n'est pas expliqué**, le seuil de 15 n'est donc pas établi pour lui. `vm_stat` est global (autres applications ouvertes) : les Mo ne sont pas attribuables au seul modèle ; gemma4, llama3.2 et mistral n'ont pas été mesurés en swap. Swap total du Mac de 7.9 à 13.8 Go pendant d'autres essais.
+
+Commandes : `vm_stat | grep Swapouts` avant et après, et `POST /api/generate` (`num_predict` 200, `num_ctx` 8192, `think` false), `ollama stop` des deux modèles et 20 s de pause entre deux essais. Script jetable non conservé.
 
 ### Choix
 
-- **RAG : `qwen3.5:9b` (inchangé). À faire valider.** Meilleure qualité au banc, à égalité avec ministral-3:8b (92 %, 24/26 chacun, un seul passage). De bout en bout sur `eval/questions.json` : 14 réponses sur 14 avec qwen3.5, 13 sur 14 avec ministral (première classe en train), refus corrects (12/12) et agent correct dans les deux cas. Mais la règle du ticket demande « sans swap », et **ministral est le seul des deux à ne pas swapper**. Les deux critères se contredisent : le statu quo est gardé, sans régression, et Damien tranche. Seul repli plus léger et ≥ 15 tokens/s : ministral (6.2 Go), ou `llama3.2:3b` (3.0 Go, qualité 88 %, outils 58 %).
+- **RAG : `qwen3.5:9b` (inchangé). À faire valider.** Meilleure qualité au banc, à égalité avec ministral-3:8b (92 %, 24/26 chacun, un seul passage). De bout en bout, un seul passage sur un Qdrant jetable (32 chunks, embeddinggemma à 0,35) : les 14 questions avec réponse de `eval/questions.json`, jugées à la lecture, donnent 14/14 avec qwen3.5 et 13/14 avec ministral (première classe en train). Refus, 6 questions sans réponse (Pérou, salaire, Londres, service juridique, maternité, voitures) posées par alice et david : 12/12 pour ministral (non refait pour qwen3.5). Agent : période d'essai, et une multiplication, justes pour ministral ; période d'essai juste pour qwen3.5. Scripts jetables non conservés. Une question d'écart sur un passage : indice, pas preuve. Mais la règle du ticket demande « sans swap », et **ministral est le seul des deux à ne pas swapper**. Les deux critères ne désignent pas le même modèle : le statu quo est gardé, sans régression, et Damien tranche. Replis plus légers : ministral (6.2 Go, vitesse à vérifier), ou `llama3.2:3b` (3.0 Go, 21.6 tokens/s, qualité 88 %, outils 58 %, swap non mesuré).
 - **Orchestrateur : `qwen3.5:9b`**, 100 % d'outils, à égalité avec ministral. Même modèle que le RAG : `OLLAMA_AGENT_MODEL` n'est pas ajouté, il ferait charger deux modèles.
 - **Embedding : `embeddinggemma`**, meilleur MRR (0.97 contre 0.86 pour bge-m3) et plus léger.
 
@@ -58,13 +60,12 @@ Un premier essai (non alterné) donnait 1 Go pour qwen3.5 et 0 pour ministral. L
 - À 0,45 (ancien défaut), 3 des 14 questions avec réponse sont perdues (0.3914, 0.4290, 0.4480). À **0,35**, 14/14 et le refus correct : égal à bge-m3 à 0,45. Le refus vient du LLM, pas du seuil. `eval.calibrer_seuil` propose 0,39 : 0,35 garde une marge de 0,04 sous 0,3914, comme TKT-15 (0,45 sous 0,4913). « Capitale du Pérou » : 0,1181 avec embeddinggemma (0,2818 avec bge-m3), donc sous le seuil, comme l'annonce `docs/demo.md`.
 - Droits (période d'essai, rh) : alice et chloe ne trouvent pas, bruno et david répondent « 4 mois », avec les deux embeddings.
 
-
 ## Ce qu'il faut refaire
 
-0. Télécharger le modèle **avant** de réindexer : `ollama pull embeddinggemma`. `build_index` vide la base avant de calculer les vecteurs : sans le modèle, l'index serait perdu (TKT-19).
-1. Dans un `.env` existant : `SIMILARITY_CUTOFF=0.35`, et, s'ils y sont, `EMBED_MODEL=embeddinggemma` et `EMBED_DIM=768` (l'ancien `.env.example` les contenait : sans cela, on resterait en bge-m3 sans erreur, avec un mauvais seuil).
-2. Réindexer la base, API arrêtée (`docker compose stop api`) : 768 dimensions au lieu de 1024, l'ancienne collection ne convient plus. Pour pgvector, `--reindex` recrée la table en 768.
-3. Relancer `python -m eval.run_eval` (Ragas, mesuré avec bge-m3) et refaire les captures de `docs/demo.md` (bge-m3).
+1. Télécharger le modèle **avant** de réindexer : `ollama pull embeddinggemma`. `build_index` vide la base avant de calculer les vecteurs : sans le modèle, l'index serait perdu (TKT-19).
+2. Dans un `.env` existant : `SIMILARITY_CUTOFF=0.35`, et, s'ils y sont, `EMBED_MODEL=embeddinggemma` et `EMBED_DIM=768` (l'ancien `.env.example` les contenait : sans cela, on resterait en bge-m3 sans erreur, avec un mauvais seuil).
+3. Avec Docker, l'image contient les défauts : reconstruire avant de réindexer, sinon on réindexe en bge-m3 (`docker compose build api`, `docker compose stop api`, `docker compose run --rm api python main.py -u david --reindex -q ""`, puis `docker compose up -d --force-recreate api` : le `.env` n'est lu qu'à la création du conteneur). Hors Docker : `python main.py -u david --reindex -q ""`. Pour pgvector, `--reindex` recrée la table en 768.
+4. Relancer `python -m eval.run_eval` (Ragas, mesuré avec bge-m3) et refaire les captures de `docs/demo.md` (bge-m3).
 
 ## Comparaison
 
