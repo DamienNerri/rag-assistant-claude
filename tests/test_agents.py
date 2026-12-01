@@ -468,8 +468,8 @@ def ligne_ollama(outil, arguments):
 
 @pytest.mark.parametrize("arguments", [
     '{"nom": ' + "9" * 5000 + "}", '{"nom": "' + "9" * 5000 + '"}',
-    '{"nom": "' + "[" * 200_000 + '"}',
-], ids=["nombre", "chaine", "crochets"])
+    '{"nom": "' + "[" * 200_000 + '"}', '{"nom": "{{}}"}', '{"nom": "' + "-" * 9000 + '1"}',
+], ids=["nombre", "chaine", "crochets", "accolades", "tirets"])
 @pytest.mark.parametrize("agent", [True, False])
 def test_reponse_illisible_d_ollama(audit, agent, arguments):
     """La lecture échoue avant tout outil : message clair, question journalisée."""
@@ -480,15 +480,58 @@ def test_reponse_illisible_d_ollama(audit, agent, arguments):
     assert journal(audit) == [("chloe", "?", ["clients"] if agent else [], [])]
 
 
-def test_autre_erreur_du_modele_visible(audit):
+@pytest.mark.parametrize("erreur", [ValueError, TypeError])
+def test_autre_erreur_du_modele_visible(audit, erreur):
     class Faux(FauxModele):
         def _generate(self, *args, **kwargs):
-            raise ValueError("réglage faux")
+            raise erreur("réglage faux")
 
     orch = Orchestrator(FauxMoteur(), get_user("alice"), audit,
                         Faux(messages=iter([]), vus=[], outils=[]))
-    with pytest.raises(ValueError, match="réglage faux"):
+    with pytest.raises(erreur, match="réglage faux"):
         orch.ask("?")
+
+
+def test_panne_visible_meme_si_un_autre_agent_est_illisible(audit):
+    """Documents en panne et Clients illisible, dans le même message : la panne l'emporte."""
+
+    class Illisible(FauxModele):
+        def _generate(self, messages, *args, **kwargs):
+            prompt = messages[0].content
+            if prompt == config.CLIENTS_PROMPT:
+                raise ValueError("Exceeds the limit for integer string conversion")
+            if prompt == config.DOCUMENTS_PROMPT:
+                time.sleep(0.05)  # la réponse illisible arrive en premier
+                return FauxModele(
+                    messages=iter([appel("rechercher_documents")]), vus=[], outils=[]
+                )._generate(messages)
+            return super()._generate(messages, *args, **kwargs)
+
+    premier = ensemble(appel("calculer", expression="1+1"), appel("agent_clients"),
+                       appel("agent_documents"))
+    orch = Orchestrator(MoteurEnPanne(), get_user("chloe"), audit,
+                        Illisible(messages=iter([premier]), vus=[], outils=[]), FakeNotion())
+    with pytest.raises(ConnectionError, match="Qdrant arrêté"):
+        orch.ask("?")
+
+
+def test_recursion_du_moteur_visible(audit):
+    class Moteur:
+        def ask(self, question, user):
+            raise RecursionError("bug")
+
+    orch = orchestrateur("alice", audit, appel("agent_documents"), appel("rechercher_documents"),
+                         moteur=Moteur())
+    with pytest.raises(RecursionError, match="bug"):
+        orch.ask("?")
+
+
+@pytest.mark.parametrize("mot", [
+    "licences", "paye", "payants", "paiement", "impayes", "facture", "regler", "dettes",
+    "solde", "retards", "doit", "doivent",
+])
+def test_chaque_mot_de_la_licence(mot):
+    assert agents._dans_la_question("licence payée", "Non", f"Qui ? {mot}")
 
 
 def test_argument_trop_imbrique(audit):

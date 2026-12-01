@@ -2,7 +2,6 @@
 
 import csv
 import logging
-import socket
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -71,13 +70,11 @@ class FakeNotion:
 
 @pytest.fixture(autouse=True)
 def _reglages(monkeypatch):
-    """Aucun test ne peut appeler le vrai Notion : ni jeton, ni Client(), ni connexion réseau."""
+    """Aucun test ne peut appeler le vrai Notion : pas de jeton, et Client() est interdit."""
 
     def interdit(*args, **kwargs):
         raise AssertionError("les tests n'appellent jamais le vrai Notion")
 
-    monkeypatch.setattr(socket.socket, "connect", interdit)
-    monkeypatch.setattr(socket, "getaddrinfo", interdit)
 
     monkeypatch.setattr(config, "NOTION_TOKEN", "")
     monkeypatch.setattr(config, "NOTION_DATABASE_ID", "base")
@@ -367,11 +364,16 @@ def test_notion_logger_is_silent():
     assert logging.StreamHandler not in [type(h) for h in journal.handlers]
 
 
-def test_invisible_character_in_a_name_does_not_prevent_the_match(notion):
-    nom = "Garage\u200b Lemaire"
+@pytest.mark.parametrize("nom", ["Garage\u200b Lemaire", "Garage \u200b Lemaire"])
+def test_invisible_character_in_a_name_does_not_prevent_the_match(notion, nom):
     notion.lignes[[r["properties"]["Client"]["title"][0]["plain_text"]
                    for r in notion.lignes].index("Garage Lemaire")]["properties"]["Client"] = (
         propriete("title", nom)
     )
     for demande in (nom, "Garage Lemaire"):
         assert "1 client(s)" in search_clients(nom=demande, client=notion)
+
+
+def test_invisible_character_between_a_letter_and_its_accent(notion):
+    notion.lignes[0]["properties"]["Client"] = propriete("title", "e\u200b\u0301t")
+    assert "1 client(s)" in search_clients(nom="\u00e9t", client=notion)

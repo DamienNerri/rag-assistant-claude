@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import sqlite3
 from pathlib import Path
 
@@ -32,6 +33,20 @@ def pytest_collection_modifyitems(items):
         for item in items:
             if item.get_closest_marker("needs_ocr"):
                 item.add_marker(pytest.mark.skip(reason="Tesseract absent"))
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _sans_reseau():
+    """Aucune connexion ni requête DNS, même depuis un thread qui survit à son test."""
+
+    def interdit(*args, **kwargs):
+        raise AssertionError("les tests ne se connectent jamais au réseau")
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(socket.socket, "connect", interdit)
+        m.setattr(socket.socket, "connect_ex", interdit)
+        m.setattr(socket, "getaddrinfo", interdit)
+        yield
 
 
 @pytest.fixture(autouse=True)

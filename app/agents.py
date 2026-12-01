@@ -50,7 +50,7 @@ JOURS = 7
 CRITERE_MAX = 100
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
-    "licen", "paye", "payant", "paie", "paiem", "impay", "factur", "regl", "dette", "solde",
+    "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
     "retard", "doit", "doiv",
 )
 
@@ -75,14 +75,14 @@ class ReponseIllisibleError(Exception):
 
 @wrap_model_call
 def _reponse_lisible(request, handler):
-    """Ollama : un nombre géant ou trop imbriqué fait échouer la lecture, avant tout outil."""
+    """Ollama : un nombre géant, « {{}} »… font échouer la lecture, avant tout outil."""
     try:
         return handler(request)
-    except RecursionError as erreur:
+    except (RecursionError, MemoryError) as erreur:  # MemoryError : pile de l'analyseur
         raise ReponseIllisibleError from erreur
-    except ValueError as erreur:
-        # Seul ce ValueError : un réglage faux doit rester visible.
-        if "integer string conversion" not in str(erreur):
+    except (ValueError, TypeError) as erreur:
+        # Seulement ces messages : un réglage faux doit rester visible.
+        if not any(m in str(erreur) for m in ("integer string conversion", "unhashable type")):
             raise
         raise ReponseIllisibleError from erreur
 
@@ -281,7 +281,14 @@ def _poser(agent, question: str) -> list:
 def delegate(nom: str, agent, trace: Trace) -> str:
     """Pose la question d'ORIGINE à l'agent ; sa réponse vient de ses outils, telle quelle."""
     trace.agents.append(nom)  # avant l'appel : un échec doit se voir dans le journal
-    appels = [m for m in _poser(agent, trace.question) if isinstance(m, ToolMessage)]
+    try:
+        messages = _poser(agent, trace.question)
+    except (GraphRecursionError, ReponseIllisibleError):
+        # Ici et pas plus haut : l'erreur d'un autre agent, lancé en même temps, reste visible.
+        # Ce qui est déjà obtenu par cet agent n'est pas gardé : il n'est pas allé au bout.
+        trace.ajouter(nom, config.NOT_UNDERSTOOD)
+        return config.NOT_UNDERSTOOD
+    appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
     # Sans résultat d'outil, la réponse serait une invention du modèle.
     for texte in textes or [config.NOT_UNDERSTOOD if appels else config.NOT_FOUND]:
