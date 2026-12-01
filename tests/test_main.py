@@ -7,6 +7,7 @@ import pytest
 import main
 from app import agents, rag
 from app.audit import AuditLog
+from app.loaders import DocumentsDirError
 from app.rag import Answer
 
 
@@ -79,3 +80,12 @@ def test_sans_agent_pas_d_orchestrateur(capsys, monkeypatch):
     assert main.main(["-u", "alice", "-q", "x"]) == 0
     assert "Agents disponibles" not in capsys.readouterr().out
     assert "app.agents" not in sys.modules
+
+
+def test_dossier_illisible_message_sans_trace(monkeypatch, capsys):
+    def echec(**kwargs):
+        raise DocumentsDirError("Dossier des documents illisible")
+
+    monkeypatch.setattr(rag, "RagEngine", echec)
+    assert main.main(["-u", "alice", "--reindex"]) == 1
+    assert "Dossier des documents illisible" in capsys.readouterr().out

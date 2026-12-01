@@ -68,14 +68,19 @@ Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : 
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`.
+Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
+```
+
+Puis, dans le dossier du dépôt (bloc rejouable : `.env` et la base déjà remplis sont gardés ; si la création de la base échoue en route, `rm -f data/helpdesk.db` avant de rejouer) :
+
+```bash
 ollama pull qwen3.5:9b && ollama pull embeddinggemma
-cp .env.example .env
-sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
-sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+[ -f .env ] || cp .env.example .env
+[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
+sed -i '' 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env
 docker compose up --build
 ```
 
@@ -83,7 +88,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 
 ### Modèles
 
-`qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac (`qwen3.5:9b` à égalité avec `ministral-3:8b`, qui ne swappe pas : choix à valider), voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
+`qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac (`qwen3.5:9b` à égalité avec `ministral-3:8b`, qui ne swappe pas : choix validé par Damien), voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
 
 ## 6. Chiffres mesurés
 

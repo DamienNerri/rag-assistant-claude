@@ -6,6 +6,7 @@ from zipfile import BadZipFile
 
 import pytest
 from llama_index.core import Settings, StorageContext, VectorStoreIndex
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.llms import (
     ChatMessage,
     ChatResponse,
@@ -18,7 +19,14 @@ from llama_index.core.schema import MetadataMode, NodeRelationship
 from app import config
 from app.agents import safe_eval
 from app.ingest import build_index, split
-from app.loaders import TECHNICAL_KEYS, doc_id, load_folder, load_text, make_document
+from app.loaders import (
+    TECHNICAL_KEYS,
+    DocumentsDirError,
+    doc_id,
+    load_folder,
+    load_text,
+    make_document,
+)
 from app.rag import RagEngine, access_filter, format_source
 
 EXEMPLE = Path(__file__).resolve().parent.parent / "documents" / "exemple_guide_interne.md"
@@ -154,6 +162,62 @@ def test_failed_split_keeps_the_existing_index(
     with pytest.raises(ValueError, match="découpage"):
         build_index(reindex=True, backend=memory_backend, embed_model=embed)
     assert _nb_points(memory_backend) == 5
+
+
+@pytest.mark.parametrize("cas", ["absent", "fichier"])
+def test_missing_folder_keeps_the_existing_index(
+    mock_models, memory_backend, dossier_exemple, monkeypatch, cas
+):
+    embed = mock_models.embed_model
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    mauvais = dossier_exemple / ("docments" if cas == "absent" else EXEMPLE.name)
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", str(mauvais))
+
+    with pytest.raises(DocumentsDirError, match="DOCUMENTS_DIR") as erreur:
+        build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    assert str(mauvais) in str(erreur.value)
+    assert _nb_points(memory_backend) == 5
+
+
+class PanneEmbedding(MockEmbedding):
+    """Modèle qui tombe en panne au deuxième lot."""
+
+    appels: int = 0
+
+    def _get_text_embeddings(self, texts):
+        self.appels += 1
+        if self.appels > 1:
+            raise ConnectionError("Ollama arrêté")
+        return super()._get_text_embeddings(texts)
+
+
+def test_failed_embeddings_keep_the_existing_index(mock_models, memory_backend, dossier_exemple):
+    build_index(reindex=True, backend=memory_backend, embed_model=mock_models.embed_model)
+    (dossier_exemple / "nouveau.txt").write_text("Nouveau.", encoding="utf-8")
+    panne = PanneEmbedding(embed_dim=config.EMBED_DIM, embed_batch_size=2)
+
+    with pytest.raises(ConnectionError, match="Ollama arrêté"):
+        build_index(reindex=True, backend=memory_backend, embed_model=panne)
+    assert panne.appels == 2  # la panne survient après un premier lot réussi
+    assert _nb_points(memory_backend) == 5
+
+
+def test_embeddings_are_computed_once_on_the_same_text(
+    mock_models, memory_backend, dossier_exemple
+):
+    """Calculés avant reset() : mêmes textes (métadonnées comprises), une seule fois."""
+    vus = []
+
+    class Espion(MockEmbedding):
+        def _get_text_embeddings(self, texts):
+            vus.extend(texts)
+            return super()._get_text_embeddings(texts)
+
+    build_index(
+        reindex=True, backend=memory_backend, embed_model=Espion(embed_dim=config.EMBED_DIM)
+    )
+    attendus = split(load_text(dossier_exemple / EXEMPLE.name))
+    assert vus == [n.get_content(metadata_mode=MetadataMode.EMBED) for n in attendus]
 
 
 def test_reindex_forgets_deleted_files(mock_models, memory_backend, dossier_exemple):

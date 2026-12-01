@@ -6,6 +6,7 @@ d'ajouter une fonction de lecture dans LOADERS.
 """
 
 import hashlib
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,10 @@ from app.access import niveau_document, niveau_sql
 # Métadonnées techniques : utiles au filtrage et au suivi, pas au sens. Elles sont
 # exclues du texte vectorisé ET du texte envoyé au LLM.
 TECHNICAL_KEYS = ["niveau", "methode", "url"]
+
+
+class DocumentsDirError(Exception):
+    """DOCUMENTS_DIR absent ou illisible : à ne pas confondre avec un dossier vide."""
 
 
 def doc_id(*parts) -> str:
@@ -220,6 +225,13 @@ LOADERS: dict[str, Callable[[Path], list[Document]]] = {
 
 def load_folder(directory) -> list[Document]:
     """Lit récursivement, dans l'ordre alphabétique, les fichiers d'un format connu."""
+    try:
+        os.listdir(directory)  # rglob rendrait une liste vide au lieu d'une erreur
+    except OSError as erreur:
+        raise DocumentsDirError(
+            f"Dossier des documents illisible : {str(directory)!r} "
+            f"({erreur.strerror}). Vérifiez DOCUMENTS_DIR."
+        ) from erreur
     documents = []
     for path in sorted(Path(directory).rglob("*")):
         loader = LOADERS.get(path.suffix.lower())

@@ -27,10 +27,11 @@ ruff check .
 pytest -q
 ```
 
-Base helpdesk fictive (puis `DATABASE_URL=sqlite:///data/helpdesk.db` dans `.env`, et réindexer) :
+Base helpdesk fictive (puis `DATABASE_URL=sqlite:///data/helpdesk.db` dans `.env`, et réindexer) ;
+le script ne s'applique qu'à une base vide, d'où le `rm` :
 
 ```bash
-rm -f data/helpdesk.db   # le script ne s'applique qu'à une base vide
+rm -f data/helpdesk.db
 sqlite3 data/helpdesk.db < data/helpdesk.sql
 ```
 
@@ -38,14 +39,24 @@ API (avec `JWT_SECRET` dans `.env`), puis http://localhost:8000/docs :
 
 ```bash
 uvicorn app.api:app --reload
-python -m scripts.creer_comptes   # régénère comptes.json
+```
+
+Régénérer `comptes.json` :
+
+```bash
+python -m scripts.creer_comptes
 ```
 
 Tout le projet dans Docker (API, Qdrant et PostgreSQL/pgvector ; Ollama reste sur le Mac, `.env` requis) :
 
 ```bash
-docker compose up --build   # puis http://localhost:8000/docs
-docker compose run --rm api python main.py -u alice --reindex -q "Télétravail ?"   # réindexer
+docker compose up --build
+```
+
+Puis http://localhost:8000/docs. Réindexer, dans un autre terminal :
+
+```bash
+docker compose run --rm api python main.py -u alice --reindex -q "Télétravail ?"
 ```
 
 - Réindexer API arrêtée (`docker compose stop api`, puis `start api`) : pgvector ajoute les lignes sans les écraser.
@@ -58,11 +69,16 @@ Banc d'essai des modèles (sur le Mac, avec Ollama ; rien ne sort de la machine)
 
 ```bash
 python -m bench.run --help
-python -m bench.run --rapide            # modèles installés, peu de questions
-python -m bench.run --llm qwen3.5:9b    # un seul LLM (--embed pour un embedding)
-python -m bench.run --pull              # télécharge les modèles manquants
-python -m bench.run --nettoyer          # propose de supprimer les modèles non retenus
+python -m bench.run --rapide
+python -m bench.run --llm qwen3.5:9b
+python -m bench.run --pull
+python -m bench.run --nettoyer
 ```
+
+- `--rapide` : modèles installés, peu de questions.
+- `--llm` : un seul LLM (`--embed` pour un embedding).
+- `--pull` : télécharge les modèles manquants.
+- `--nettoyer` : propose de supprimer les modèles non retenus.
 
 Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
 (suffixe `-2`, `-3`… si un banc du même jour existe déjà).
