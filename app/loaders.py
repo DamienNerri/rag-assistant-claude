@@ -235,6 +235,8 @@ def load_folder(directory) -> list[Document]:
             dossier / nom
             for dossier, _, noms in Path(directory).walk(on_error=echec)
             for nom in noms
+            # « ~$… » : verrou laissé par Word ou Excel quand le fichier est ouvert.
+            if Path(nom).suffix.lower() in LOADERS and not nom.startswith("~$")
             if (dossier / nom).is_file()
         )
     except OSError as erreur:
@@ -244,12 +246,8 @@ def load_folder(directory) -> list[Document]:
         ) from erreur
     documents = []
     for path in chemins:
-        loader = LOADERS.get(path.suffix.lower())
-        # « ~$… » : verrou laissé par Word ou Excel quand le fichier est ouvert.
-        if loader is None or path.name.startswith("~$"):
-            continue
         print(f"Lecture : {path.name}")
-        documents.extend(loader(path))
+        documents.extend(LOADERS[path.suffix.lower()](path))
     return documents
 
 

@@ -237,6 +237,21 @@ def test_wrong_vectors_keep_the_existing_index(
     assert _nb_points(memory_backend) == 5
 
 
+@pytest.mark.parametrize("rang", [0, -1])
+def test_none_vector_keeps_the_existing_index(memory_backend, dossier_exemple, rang):
+    class Nul(MockEmbedding):
+        def get_text_embedding_batch(self, texts, **kwargs):
+            vecteurs = super().get_text_embedding_batch(texts, **kwargs)
+            vecteurs[rang] = None
+            return vecteurs
+
+    embed = MockEmbedding(embed_dim=8)
+    build_index(reindex=True, backend=memory_backend, embed_model=embed)
+    with pytest.raises(EmbeddingError, match="dimension 0"):
+        build_index(reindex=True, backend=memory_backend, embed_model=Nul(embed_dim=8))
+    assert _nb_points(memory_backend) == 5
+
+
 def test_wrong_pgvector_dimension_never_reaches_reset(monkeypatch, dossier_exemple):
     monkeypatch.setattr(config, "EMBED_DIM", 1024)
     backend = PgVectorBackend()  # la construction ne se connecte pas
@@ -500,6 +515,34 @@ def test_safe_eval_computes(expression, attendu):
 def test_safe_eval_refuses_code(expression):
     with pytest.raises(ValueError, match="Expression refusée"):
         safe_eval(expression)
+
+
+def test_empty_documents_dir_is_not_the_current_folder(tmp_path, monkeypatch):
+    (tmp_path / "a.txt").write_text("Texte.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(DocumentsDirError):
+        load_folder("")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lit tous les dossiers")
+def test_folder_links_not_followed_and_unread_formats_do_not_block(tmp_path):
+    """Un lien vers un dossier n'est pas suivi ; un format non lu ne bloque pas."""
+    dehors, dossier = tmp_path / "dehors", tmp_path / "docs"
+    prive = dehors / "prive"
+    prive.mkdir(parents=True)
+    dossier.mkdir()
+    (dehors / "secret.txt").write_text("Secret.", encoding="utf-8")
+    (dossier / "a.txt").write_text("Texte.", encoding="utf-8")
+    (dossier / "lien").symlink_to(dehors)
+    (dossier / "cache.lock").symlink_to(prive / "cle")
+    (dossier / "~$v.docx").symlink_to(prive / "cle")
+    (dossier / "B.TXT").write_text("Autre texte.", encoding="utf-8")
+    prive.chmod(0)
+    try:
+        documents = load_folder(dossier)
+    finally:
+        prive.chmod(0o755)
+    assert [d.metadata["source"] for d in documents] == ["B.TXT", "a.txt"]
 
 
 def test_no_test_can_reach_postgresql(monkeypatch):

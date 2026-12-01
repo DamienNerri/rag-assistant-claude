@@ -48,7 +48,6 @@ def _sans_reseau():
         m.setattr(socket.socket, "connect_ex", interdit)
         m.setattr(socket, "getaddrinfo", interdit)
         # libpq ouvre ses connexions en C, sans passer par le module socket.
-        m.setattr(psycopg2, "connect", interdit)
         m.setattr(psycopg2, "_connect", interdit)
         yield
 
