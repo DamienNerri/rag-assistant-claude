@@ -1,6 +1,8 @@
 """Base clients Notion : faux client, rempli avec data/suivi_clients_notion.csv."""
 
 import csv
+import logging
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -69,10 +71,13 @@ class FakeNotion:
 
 @pytest.fixture(autouse=True)
 def _reglages(monkeypatch):
-    """Aucun test ne peut appeler le vrai Notion : pas de jeton, et Client() est interdit."""
+    """Aucun test ne peut appeler le vrai Notion : ni jeton, ni Client(), ni connexion réseau."""
 
     def interdit(*args, **kwargs):
         raise AssertionError("les tests n'appellent jamais le vrai Notion")
+
+    monkeypatch.setattr(socket.socket, "connect", interdit)
+    monkeypatch.setattr(socket, "getaddrinfo", interdit)
 
     monkeypatch.setattr(config, "NOTION_TOKEN", "")
     monkeypatch.setattr(config, "NOTION_DATABASE_ID", "base")
@@ -331,13 +336,14 @@ def test_client_uses_the_configured_token(monkeypatch):
 def test_http_error_writes_nothing_to_the_console(monkeypatch, capfd):
     """Vrai notion_client, mais transport simulé : une erreur 401 est levée sans avertissement."""
     reponse = {"object": "error", "status": 401, "code": "unauthorized", "message": "secret"}
+    vrai_client = httpx.Client
     transport = httpx.MockTransport(lambda requete: httpx.Response(401, json=reponse))
+    # `with Client()` recrée un httpx.Client : c'est là qu'il faut brancher le faux transport.
+    monkeypatch.setattr(httpx, "Client", lambda: vrai_client(transport=transport))
     monkeypatch.setattr(config, "NOTION_TOKEN", "faux-jeton")
-    monkeypatch.setattr(clients, "Client", lambda **options: notion_client.Client(
-        client=httpx.Client(transport=transport), **options
-    ))
+    monkeypatch.setattr(clients, "Client", notion_client.Client)
 
-    with pytest.raises(notion_client.APIResponseError):
+    with pytest.raises(notion_client.APIResponseError, match="secret"):
         search_clients()
     assert capfd.readouterr() == ("", "")
 
@@ -350,3 +356,22 @@ def test_unprintable_characters_are_never_shown(notion):
 
     assert "a[31mbc" in texte and "Colonne : z" in texte
     assert all(ligne.isprintable() for ligne in texte.splitlines())
+
+
+def test_notion_logger_is_silent():
+    """Sans gestionnaire ou en remontant à la racine, les avertissements s'afficheraient."""
+    journal = clients._JOURNAL_NOTION
+    assert journal.propagate is False
+    # pytest ajoute ses propres gestionnaires pendant le test
+    assert logging.NullHandler in [type(h) for h in journal.handlers]
+    assert logging.StreamHandler not in [type(h) for h in journal.handlers]
+
+
+def test_invisible_character_in_a_name_does_not_prevent_the_match(notion):
+    nom = "Garage\u200b Lemaire"
+    notion.lignes[[r["properties"]["Client"]["title"][0]["plain_text"]
+                   for r in notion.lignes].index("Garage Lemaire")]["properties"]["Client"] = (
+        propriete("title", nom)
+    )
+    for demande in (nom, "Garage Lemaire"):
+        assert "1 client(s)" in search_clients(nom=demande, client=notion)

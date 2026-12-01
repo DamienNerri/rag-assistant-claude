@@ -386,6 +386,15 @@ ABSENT = "Attention, critère absent de la question"
     ("Le garage lemaire est-il à jour ?", {"nom": "Garage Lemaire"}, ""),
     ("Quelles licences sont impayées ?", {"licence_payee": "Non"}, ""),
     ("Qui doit encore régler sa facture ?", {"licence_payee": "Non"}, ""),
+    ("Qui est en retard ?", {"licence_payee": "Non"}, ""),
+    ("Qui doit encore de l'argent ?", {"licence_payee": "Non"}, ""),
+    ("Quels sont les mauvais payeurs ?", {"licence_payee": "Non"}, ""),
+    ("Les clients du pays basque", {"licence_payee": "Non"}, "licence payée"),
+    ("Quels clients ?", {"nom": "*"}, "nom"),
+    ("Quels clients ?", {"statut": "-"}, "statut"),
+    ("Garage Martin ?", {"nom": "Garage Lemaire"}, "nom"),
+    ("Les clients résiliants", {"statut": "Résilié"}, ""),
+    ("Les clients resignés", {"statut": "Résilié"}, "statut"),
 ])
 def test_critere_absent_de_la_question_signale(audit, question, criteres, absents):
     orch = orchestrateur("chloe", audit, appel("agent_clients"),
@@ -431,11 +440,62 @@ def test_entier_geant_hors_des_criteres(audit):
 @pytest.mark.parametrize(("expression", "message"), [
     ("12,5 * 2", "avec un point (12.5)"), ("12 000 / 4", "sans espace (12000)"),
     ("12\u202f000 + 1", "sans espace (12000)"), ("12\u00a0000,5", "avec un point (12.5)"),
+    ("12 ,5", "avec un point (12.5)"), ("12\u2009000", "sans espace (12000)"),
+    ("max(1,2)", "nombres, + - * /"), ("1,5" + "0" * 200, "nombres, + - * /"),
 ])
 def test_calculer_explique_le_refus(audit, expression, message):
     orch = orchestrateur("alice", audit, appel("calculer", expression=expression))
     texte = orch.ask("?").text
     assert texte.startswith("Expression refusée") and message in texte
+
+
+def ollama(*reponses):
+    """Vrai ChatOllama, sur un transport simulé : aucune connexion."""
+    from langchain_ollama import ChatOllama
+
+    suite = iter(reponses)
+    transport = httpx.MockTransport(lambda requete: httpx.Response(200, text=next(suite)))
+    return ChatOllama(model="faux", client_kwargs={"transport": transport})
+
+
+def ligne_ollama(outil, arguments):
+    return (
+        '{"model": "faux", "done": true, "done_reason": "stop", "message": {"role": "assistant",'
+        ' "content": "", "tool_calls": [{"function": {"name": "' + outil + '", "arguments": '
+        + arguments + "}}]}}\n"
+    )
+
+
+@pytest.mark.parametrize("arguments", [
+    '{"nom": ' + "9" * 5000 + "}", '{"nom": "' + "9" * 5000 + '"}',
+    '{"nom": "' + "[" * 200_000 + '"}',
+], ids=["nombre", "chaine", "crochets"])
+@pytest.mark.parametrize("agent", [True, False])
+def test_reponse_illisible_d_ollama(audit, agent, arguments):
+    """La lecture échoue avant tout outil : message clair, question journalisée."""
+    debut = [ligne_ollama("agent_clients", "{}")] if agent else []
+    modele_ollama = ollama(*debut, ligne_ollama("rechercher_clients", arguments))
+    orch = Orchestrator(FauxMoteur(), get_user("chloe"), audit, modele_ollama, FakeNotion())
+    assert orch.ask("?").text == config.NOT_UNDERSTOOD
+    assert journal(audit) == [("chloe", "?", ["clients"] if agent else [], [])]
+
+
+def test_autre_erreur_du_modele_visible(audit):
+    class Faux(FauxModele):
+        def _generate(self, *args, **kwargs):
+            raise ValueError("réglage faux")
+
+    orch = Orchestrator(FauxMoteur(), get_user("alice"), audit,
+                        Faux(messages=iter([]), vus=[], outils=[]))
+    with pytest.raises(ValueError, match="réglage faux"):
+        orch.ask("?")
+
+
+def test_argument_trop_imbrique(audit):
+    valeur = []
+    for _ in range(100_000):
+        valeur = [valeur]
+    assert agents._affichable(valeur) is None
 
 
 def test_verrou_de_trace():

@@ -18,7 +18,7 @@ from typing import Annotated, Any
 
 import httpx
 from langchain.agents import create_agent
-from langchain.agents.middleware import wrap_tool_call
+from langchain.agents.middleware import wrap_model_call, wrap_tool_call
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
@@ -49,7 +49,10 @@ EXPRESSION_ESPACE = "Expression refusée : écrivez les nombres sans espace (120
 JOURS = 7
 CRITERE_MAX = 100
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
-MOTS_LICENCE = ("licen", "pay", "paie", "impay", "factur", "regl", "doi", "dette", "solde")
+MOTS_LICENCE = (
+    "licen", "paye", "payant", "paie", "paiem", "impay", "factur", "regl", "dette", "solde",
+    "retard", "doit", "doiv",
+)
 
 # Annoncés au modèle avec leur type, mais jamais refusés par Pydantic : avec return_direct,
 # une erreur de validation finirait la question sans nouvel essai. Le code convertit.
@@ -58,12 +61,30 @@ Entier = Annotated[Any, WithJsonSchema({"type": "integer"})]
 
 
 def _affichable(valeur):
-    """None si Python refuse de l'écrire : un entier de plus de 4300 chiffres."""
+    """None si Python refuse de l'écrire : entier de plus de 4300 chiffres, imbrication extrême."""
     try:
         str(valeur)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return valeur
+
+
+class ReponseIllisibleError(Exception):
+    """Le modèle a envoyé des arguments d'outil que le client ne sait pas lire."""
+
+
+@wrap_model_call
+def _reponse_lisible(request, handler):
+    """Ollama : un nombre géant ou trop imbriqué fait échouer la lecture, avant tout outil."""
+    try:
+        return handler(request)
+    except RecursionError as erreur:
+        raise ReponseIllisibleError from erreur
+    except ValueError as erreur:
+        # Seul ce ValueError : un réglage faux doit rester visible.
+        if "integer string conversion" not in str(erreur):
+            raise
+        raise ReponseIllisibleError from erreur
 
 
 @wrap_tool_call
@@ -109,7 +130,8 @@ def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
     if critere == "licence payée":
         return any(mot.startswith(MOTS_LICENCE) for mot in mots)
     debuts = [mot[: max(4, len(mot) - 2)] for mot in _mots(valeur)]
-    return all(any(mot.startswith(debut) for mot in mots) for debut in debuts)
+    # Un critère sans mot (« * ») n'est jamais dans la question.
+    return bool(debuts) and all(any(m.startswith(d) for m in mots) for d in debuts)
 
 
 def _calculer(noeud):
@@ -124,10 +146,12 @@ def _calculer(noeud):
 
 def safe_eval(expression: str) -> int | float:
     """Nombres, + - * /, parenthèses et signe moins ; tout le reste lève ValueError."""
-    if isinstance(expression, str) and len(expression) <= EXPRESSION_MAX:
-        if re.search(r"[0-9],[0-9]", expression):
+    # Message précis seulement pour un calcul mal écrit, jamais pour du texte.
+    if (isinstance(expression, str) and len(expression) <= EXPRESSION_MAX
+            and re.fullmatch(r"[0-9.,()+\-*/\s]+", expression)):
+        if re.search(r"[0-9]\s*,\s*[0-9]", expression):
             raise ValueError(EXPRESSION_VIRGULE)
-        if re.search(r"[0-9][ \u00a0\u202f]+[0-9]", expression):
+        if re.search(r"[0-9]\s+[0-9]", expression):
             raise ValueError(EXPRESSION_ESPACE)
     try:
         if (not isinstance(expression, str) or len(expression) > EXPRESSION_MAX
@@ -171,7 +195,7 @@ class Trace:
 
 def _agent(model, outils: list, prompt: str):
     return create_agent(
-        model, outils, system_prompt=prompt, middleware=[_sans_entier_geant]
+        model, outils, system_prompt=prompt, middleware=[_reponse_lisible, _sans_entier_geant]
     )
 
 
@@ -327,8 +351,8 @@ class Orchestrator:
         agent = _agent(self.model, self._outils(trace), config.ORCHESTRATOR_PROMPT)
         try:
             _poser(agent, trace.question)
-        except GraphRecursionError:
-            # Le modèle boucle : on garde ce qui est déjà obtenu.
+        except (GraphRecursionError, ReponseIllisibleError):
+            # Le modèle boucle ou répond n'importe quoi : on garde ce qui est déjà obtenu.
             if not trace.resultats:
                 return Answer(config.NOT_UNDERSTOOD)
         # Les résultats partent tels quels, sans réécriture par le modèle. Sans aucun

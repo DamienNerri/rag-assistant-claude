@@ -121,8 +121,8 @@ def fetch_clients(client=None) -> list[dict[str, str]]:
 
 
 def _comparable(texte: str | None) -> str:
-    """Ni la casse, ni les espaces (même insécables), ni l'encodage Unicode ne comptent."""
-    return " ".join(unicodedata.normalize("NFC", texte or "").split()).casefold()
+    """Ni casse, ni espaces (même insécables), ni encodage Unicode, ni caractère invisible."""
+    return une_ligne(unicodedata.normalize("NFC", texte or "")).casefold()
 
 
 def une_ligne(texte: str) -> str:
