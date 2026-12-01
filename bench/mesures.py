@@ -175,10 +175,21 @@ DEMANDES_OUTILS = [
      "outil": "calculer", "argument": "expression", "resultat": 1649},
     {"demande": "Combien font 980 divisé par 7 ?",
      "outil": "calculer", "argument": "expression", "resultat": 140},
+    {"demande": "Ajoute 18 et 24, puis multiplie le tout par 3.",
+     "outil": "calculer", "argument": "expression", "resultat": 126},
+    {"demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+     "outil": "calculer", "argument": "expression", "resultat": 149.7},
     {"demande": "Liste les clients situés à Lyon.",
      "outil": "rechercher_clients", "argument": "ville", "texte": "lyon"},
     {"demande": "Quels clients avons-nous à Marseille ?",
      "outil": "rechercher_clients", "argument": "ville", "texte": "marseille"},
+    {"demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+     "outil": "rechercher_clients", "argument": "ville", "texte": "lyon"},
+    # Ces demandes ne doivent appeler aucun outil.
+    {"demande": "Bonjour, comment vas-tu ?", "outil": None},
+    {"demande": "Quelle est la capitale de l'Italie ?", "outil": None},
+    {"demande": "Explique en une phrase ce qu'est un client fidèle.", "outil": None},
+    {"demande": "Que visiter à Marseille pendant un week-end ?", "outil": None},
 ]
 
 

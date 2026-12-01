@@ -119,6 +119,19 @@ def _ecart(nouveau: dict, ancien: dict, cle: str, unite: str) -> str | None:
     return f"{unite} {a:.2f} → {b:.2f} ({b - a:+.2f})"
 
 
+def _comparer_modele(nouveau: dict, ancien: dict | None, cles) -> list[str]:
+    """Une ligne, jamais zéro : un échec ne doit pas faire disparaître le modèle."""
+    if ancien is None:
+        suite = f" (échec : {_cellule(nouveau['erreur'])})" if "erreur" in nouveau else ""
+        return [f"- `{nouveau['tag']}` : nouveau dans le banc{suite}."]
+    parties = [e for c, u in cles if (e := _ecart(nouveau, ancien, c, u))]
+    if "erreur" in nouveau:
+        parties.append(f"échec : {_cellule(nouveau['erreur'])}")
+    if "erreur" in ancien:
+        parties.append(f"échec au banc précédent : {_cellule(ancien['erreur'])}")
+    return [f"- `{nouveau['tag']}` : " + (", ".join(parties) or "aucune mesure comparable")]
+
+
 def comparer(resultats: dict, precedent: dict | None) -> list[str]:
     """Lignes de comparaison, modèle par modèle, avec le banc précédent."""
     if precedent is None:
@@ -142,13 +155,12 @@ def comparer(resultats: dict, precedent: dict | None) -> list[str]:
     for genre, cles in mesures.items():
         anciens = {e["tag"]: e for e in precedent.get(genre, [])}
         for nouveau in resultats[genre]:
-            ancien = anciens.get(nouveau["tag"])
-            if ancien is None:
-                lignes.append(f"- `{nouveau['tag']}` : nouveau dans le banc.")
-                continue
-            ecarts = [e for c, u in cles if (e := _ecart(nouveau, ancien, c, u))]
-            if ecarts:
-                lignes.append(f"- `{nouveau['tag']}` : " + ", ".join(ecarts))
+            ancien = anciens.pop(nouveau["tag"], None)
+            lignes += _comparer_modele(nouveau, ancien, cles)
+        # Reste : mesuré la dernière fois, absent cette fois (désinstallé, écarté par une option…).
+        raisons = {i["tag"]: i["raison"] for i in resultats["ignores"]}
+        lignes += [f"- `{tag}` : non mesuré cette fois ({raisons.get(tag, 'non demandé')})."
+                   for tag in anciens]
     return lignes
 
 

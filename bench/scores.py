@@ -40,14 +40,34 @@ def score_reponse(question: dict, texte: str) -> float:
     """1 si la réponse est complète ; sans réponse attendue, 1 si le LLM dit ne pas trouver."""
     if question["source"] is None:
         return float(texte == config.NOT_FOUND)
+    if any(contient(texte, interdit) for interdit in question.get("interdits", [])):
+        return 0.0  # la valeur piège est citée (4242 quand 4250 est attendu)
     return score_mots_cles(texte, question["mots_cles"])
+
+
+def titres(texte: str, meta: dict) -> set[str]:
+    """Titres portés par un chunk, normalisés, selon son format.
+
+    Word : métadonnée « section » ; Excel : première cellule de la ligne ; Markdown : lignes
+    « # … » ; PDF : lignes « 1. … » et « Objet : … » (une page a souvent plusieurs titres).
+    """
+    if "section" in meta:
+        trouves = [meta["section"]]
+    elif "onglet" in meta:
+        # « Annuaire — Service : Paie ; … » (texte écrit par app.loaders.row_to_text)
+        premiere = texte.partition(" — ")[2].split(" ; ")[0]
+        trouves = [premiere.partition(" : ")[2] or premiere]
+    elif "page" in meta:
+        trouves = re.findall(r"^(?:\d+\.|Objet :)[ \t]+(.+)$", texte, re.MULTILINE)
+    else:
+        trouves = re.findall(r"^#+[ \t]+(.+)$", texte, re.MULTILINE)
+    return {normaliser(t) for t in trouves}
 
 
 def rang_attendu(chunks: list[tuple[str, dict]], source: str, section: str) -> int | None:
     """Rang (à partir de 1) du premier chunk de la bonne source et de la bonne section."""
     for rang, (texte, meta) in enumerate(chunks, start=1):
-        contenu = normaliser(" ".join([texte, *(str(v) for v in meta.values())]))
-        if meta.get("source") == source and normaliser(section) in contenu:
+        if meta.get("source") == source and normaliser(section) in titres(texte, meta):
             return rang
     return None
 
@@ -80,7 +100,12 @@ def calculer_expression(expression: str) -> float | None:
 
 
 def outil_correct(appels: list[dict], attendu: dict) -> bool:
-    """Un seul appel, le bon outil, et des arguments valides (résultat ou texte attendu)."""
+    """Un seul appel, le bon outil, et des arguments valides (résultat ou texte attendu).
+
+    Outil attendu None : la demande ne doit déclencher aucun appel.
+    """
+    if attendu["outil"] is None:
+        return not appels
     if len(appels) != 1 or appels[0].get("name") != attendu["outil"]:
         return False
     args = appels[0].get("args") or {}

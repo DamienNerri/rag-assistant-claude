@@ -15,6 +15,10 @@ from bench import materiel, mesures, rapport, run, scores
 from bench.client import OllamaClient, OllamaError, est_cloud
 
 GIO16 = 17179869184
+NOTE_OCR = (
+    "NORDELIA — Note de service n° 2026-14\n\nObjet : fermeture des locaux en fin d'année\n"
+    "Une astreinte informatique est assurée au poste 4250, de 9h à 17h."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -83,6 +87,42 @@ def test_rang_attendu_verifie_source_et_section():
     ]
     assert scores.rang_attendu(chunks, "a.md", "télétravail") == 3
     assert scores.rang_attendu(chunks, "a.md", "Frais") is None
+
+
+@pytest.mark.parametrize(("texte", "meta", "attendus"), [
+    ("## Congés\nPaie", {"header_path": "/Guide/"}, {"conges"}),
+    ("Paie", {"section": "Le premier mois"}, {"le premier mois"}),
+    ("Annuaire — Service : Paie ; Poste : 4244", {"onglet": "Annuaire"}, {"paie"}),
+    ("Charte\n1. Mots de passe\nUn\n2. Matériel\nDeux", {"page": 1},
+     {"mots de passe", "materiel"}),
+    (NOTE_OCR, {"page": 1}, {"fermeture des locaux en fin d'annee"}),
+])
+def test_titres_selon_le_format(texte, meta, attendus):
+    assert scores.titres(texte, meta) == attendus
+
+
+def test_section_comparee_au_titre_et_non_en_sous_chaine():
+    # « Paie » est dans le texte et dans un titre plus long, mais n'est le titre d'aucun chunk.
+    chunks = [("## Service Paie\nPaie : 4244", {"source": "a.md"}),
+              ("Annuaire — Service : RH ; Poste : Paie", {"source": "a.md", "onglet": "x"})]
+    assert scores.rang_attendu(chunks, "a.md", "Paie") is None
+
+
+def test_un_mot_interdit_annule_la_reponse():
+    q = {"source": "a", "mots_cles": ["4250"], "interdits": ["4242"]}
+    assert scores.score_reponse(q, "Poste 4250.") == 1
+    assert scores.score_reponse(q, "Poste 4250 ou 4242.") == 0
+
+
+def test_aucun_outil_attendu():
+    assert scores.outil_correct([], {"outil": None})
+    appel = {"name": "calculer", "args": {"expression": "1+1"}}
+    assert not scores.outil_correct([appel], {"outil": None})
+
+
+def test_demandes_d_outils_assez_nombreuses_et_certaines_sans_outil():
+    assert len(mesures.DEMANDES_OUTILS) >= 10
+    assert sum(d["outil"] is None for d in mesures.DEMANDES_OUTILS) >= 3
 
 
 @pytest.mark.parametrize(
@@ -266,17 +306,24 @@ def test_questions_valides_et_filtrees(tmp_path, monkeypatch):
     assert "procedure_arrivee.docx absent" in raisons
 
 
-def test_questions_correspondent_au_guide():
-    """Chaque section attendue existe dans les chunks réels du guide."""
+def test_chaque_question_a_un_titre_exact_dans_les_vrais_documents():
+    """Tous les formats ; le scan est remplacé par son texte (pas de Tesseract dans la CI)."""
     from pathlib import Path
 
     from app.ingest import split
-    from app.loaders import load_text
+    from app.loaders import load_docx, load_pdf, load_text, load_xlsx
 
-    chunks = [(n.get_content(), n.metadata) for n in split(load_text(
-        Path(config.DOCUMENTS_DIR) / "exemple_guide_interne.md"))]
+    dossier = Path(config.DOCUMENTS_DIR)
+    documents = [
+        *load_text(dossier / "exemple_guide_interne.md"),
+        *load_pdf(dossier / "charte_informatique.pdf"),
+        *load_docx(dossier / "procedure_arrivee.docx"),
+        *load_xlsx(dossier / "annuaire_et_baremes.xlsx"),
+    ]
+    chunks = [(n.get_content(), n.metadata) for n in split(documents)]
+    chunks.append((NOTE_OCR, {"source": "note_service_scannee.pdf", "page": 1}))
     questions = json.loads((run.RACINE / "questions.json").read_text(encoding="utf-8"))
-    for q in (q for q in questions if q["source"] == "exemple_guide_interne.md"):
+    for q in (q for q in questions if q["source"] is not None):
         assert scores.rang_attendu(chunks, q["source"], q["section"]), q["question"]
 
 
@@ -311,7 +358,10 @@ def test_mesurer_outils_compte_les_bons_appels():
                 {"name": "rechercher_clients", "args": {"ville": "Lyon"}}]}
             return type("R", (), {"tool_calls": appels.get(demande, [])})()
 
-    assert mesures.mesurer_outils("m", Faux()) == {"outils": 0.2}
+    # Un appel juste (Lyon), et les demandes sans outil : le faux n'appelle rien d'autre.
+    sans = sum(d["outil"] is None for d in mesures.DEMANDES_OUTILS)
+    attendu = (1 + sans) / len(mesures.DEMANDES_OUTILS)
+    assert mesures.mesurer_outils("m", Faux()) == {"outils": attendu}
 
 
 def test_delai_interrompt_meme_un_except_exception():
@@ -471,6 +521,9 @@ def test_ctrl_c_ecrit_les_mesures_deja_faites(banc, monkeypatch):
     assert run.main(["--nettoyer"], client=faux_client(api_complete)) == 0
     resultats = json.loads(next((banc / "results").glob("*.json")).read_text(encoding="utf-8"))
     assert resultats["interrompu"] is True and resultats["embeddings"]
+    # Le LLM interrompu reste visible, en échec.
+    [ligne] = resultats["llm"]
+    assert (ligne["tag"], ligne["erreur"]) == ("llama3.2:3b", "banc interrompu")
 
 
 def test_json_precedent_incomplet_n_arrete_pas_l_ecriture(banc):
@@ -654,3 +707,15 @@ def test_comparaison_signale_ce_qui_a_change():
     texte = "\n".join(rapport.comparer(nouveau, ancien))
     assert "mode différent" in texte and "embedding du RAG" in texte
     assert "questions" in texte and "Ollama différente" in texte
+
+
+def test_comparaison_garde_les_modeles_en_echec_interrompus_ou_absents():
+    ancien, nouveau = resultats_factices(), resultats_factices()
+    ancien["llm"].append({"tag": "parti:1", "taille_go": 1.0, "tokens_s": 3.0})
+    nouveau["llm"][0] = {"tag": "a:1", "taille_go": 6.6, "erreur": "banc interrompu"}
+    nouveau["llm"].append({"tag": "neuf:1", "taille_go": 1.0, "erreur": "cassé"})
+    texte = "\n".join(rapport.comparer(nouveau, ancien))
+    assert "`a:1` : échec : banc interrompu" in texte
+    assert "`b:1` : échec : x \\| y z, échec au banc précédent : x \\| y z" in texte
+    assert "`neuf:1` : nouveau dans le banc (échec : cassé)" in texte
+    assert "`parti:1` : non mesuré cette fois (non demandé)" in texte
