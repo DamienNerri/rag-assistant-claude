@@ -38,15 +38,19 @@ def pytest_collection_modifyitems(items):
 
 @pytest.fixture(autouse=True, scope="session")
 def _sans_reseau():
-    """Aucune connexion ni requête DNS, même depuis un thread qui survit à son test."""
+    """Ni connexion, ni envoi UDP, ni DNS, même depuis un thread qui survit à son test."""
 
     def interdit(*args, **kwargs):
         raise AssertionError("les tests ne se connectent jamais au réseau")
 
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(socket.socket, "connect", interdit)
-        m.setattr(socket.socket, "connect_ex", interdit)
-        m.setattr(socket, "getaddrinfo", interdit)
+        # sendto et sendmsg : l'UDP part sans connexion.
+        for methode in ("connect", "connect_ex", "sendto", "sendmsg"):
+            m.setattr(socket.socket, methode, interdit)
+        # Chaque fonction de résolution interroge le DNS en C, sans appeler les autres.
+        for fonction in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr",
+                         "getnameinfo"):
+            m.setattr(socket, fonction, interdit)
         # libpq ouvre ses connexions en C, sans passer par le module socket.
         m.setattr(psycopg2, "_connect", interdit)
         yield
