@@ -2,7 +2,7 @@
   "date": "2026-12-01",
   "embedding_rag": "embeddinggemma",
   "nb_questions": 31,
-  "horodatage": "2026-12-01T03:41:18",
+  "horodatage": "2026-12-01T04:05:06",
   "rapide": false,
   "materiel": {
     "puce": "Apple M3",
@@ -20,8 +20,8 @@
       "hit@1": 0.7692307692307693,
       "hit@3": 0.9615384615384616,
       "mrr": 0.8589743589743589,
-      "indexation_s": 2.364247041987255,
-      "requete_s": 0.02970227719477127,
+      "indexation_s": 2.333407583006192,
+      "requete_s": 0.0281080111520938,
       "details_recherche": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -137,8 +137,8 @@
       "hit@1": 0.8076923076923077,
       "hit@3": 0.8846153846153846,
       "mrr": 0.8461538461538461,
-      "indexation_s": 1.818081292003626,
-      "requete_s": 0.02598208495720218,
+      "indexation_s": 1.7422463750117458,
+      "requete_s": 0.02297103357537148,
       "details_recherche": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -254,8 +254,8 @@
       "hit@1": 0.9615384615384616,
       "hit@3": 1.0,
       "mrr": 0.9743589743589743,
-      "indexation_s": 1.1823336249799468,
-      "requete_s": 0.01524027730920352,
+      "indexation_s": 1.1815397909958847,
+      "requete_s": 0.011993580151913473,
       "details_recherche": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -371,8 +371,8 @@
       "hit@1": 0.6153846153846154,
       "hit@3": 0.6923076923076923,
       "mrr": 0.6474358974358974,
-      "indexation_s": 1.172675750014605,
-      "requete_s": 0.014871383000774166,
+      "indexation_s": 1.1403040000004694,
+      "requete_s": 0.01373189903880792,
       "details_recherche": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -487,9 +487,9 @@
       "nom": "qwen3.5:9b",
       "type": "llm",
       "taille_go": 7.639229431,
-      "chargement_s": 4.115541333,
-      "tokens_s": 19.757550731843757,
-      "memoire_octets": 8066656724,
+      "chargement_s": 4.120507292,
+      "tokens_s": 20.17959989672058,
+      "memoire_octets": 8061278676,
       "outils": 1.0,
       "details_outils": [
         {
@@ -611,7 +611,7 @@
       ],
       "rag": 0.9230769230769231,
       "sans_reponse": 1.0,
-      "reponse_s": 4.036036131615307,
+      "reponse_s": 4.406814186804695,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -775,9 +775,9 @@
       "nom": "ministral-3:8b",
       "type": "llm",
       "taille_go": 6.022236616,
-      "chargement_s": 5.325100542,
-      "tokens_s": 10.526641191961057,
-      "memoire_octets": 1906940312,
+      "chargement_s": 4.080207917,
+      "tokens_s": 10.335269244099077,
+      "memoire_octets": 6223917218,
       "outils": 1.0,
       "details_outils": [
         {
@@ -899,7 +899,7 @@
       ],
       "rag": 0.9230769230769231,
       "sans_reponse": 1.0,
-      "reponse_s": 5.395801987872654,
+      "reponse_s": 4.869211342809121,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -1063,9 +1063,9 @@
       "nom": "gemma4:e4b",
       "type": "llm",
       "taille_go": 9.461576343,
-      "chargement_s": 5.821151667,
-      "tokens_s": 23.507212967821108,
-      "memoire_octets": 9458024952,
+      "chargement_s": 5.116362708,
+      "tokens_s": 23.137726761584688,
+      "memoire_octets": 9452159480,
       "outils": 0.9166666666666666,
       "details_outils": [
         {
@@ -1187,7 +1187,7 @@
       ],
       "rag": 0.8461538461538461,
       "sans_reponse": 1.0,
-      "reponse_s": 1.878796616999147,
+      "reponse_s": 1.7921531263517305,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -1282,7 +1282,7 @@
         {
           "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
           "note": 1.0,
-          "reponse": "Le plafond pour un hôtel à Paris est de 150 euros par nuit, petit-déjeuner inclus. Pour trois nuits, le montant maximal total remboursé serait de 450 euros (150 euros * 3)."
+          "reponse": "Le plafond pour un hôtel à Paris est de 150 euros par nuit, petit-déjeuner inclus. Pour trois nuits, le montant maximal total remboursé serait de 450 euros (150 € * 3)."
         },
         {
           "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
@@ -1351,8 +1351,8 @@
       "nom": "llama3.2:latest",
       "type": "llm",
       "taille_go": 2.019393189,
-      "chargement_s": 1.80418425,
-      "tokens_s": 22.433873354054754,
+      "chargement_s": 1.813246792,
+      "tokens_s": 21.572555912109955,
       "memoire_octets": 3039423364,
       "outils": 0.5833333333333334,
       "details_outils": [
@@ -1503,7 +1503,7 @@
       ],
       "rag": 0.8846153846153846,
       "sans_reponse": 1.0,
-      "reponse_s": 1.752918966323881,
+      "reponse_s": 1.6814309300652015,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
@@ -1667,8 +1667,8 @@
       "nom": "mistral:latest",
       "type": "llm",
       "taille_go": 4.372824384,
-      "chargement_s": 3.289077042,
-      "tokens_s": 8.400608909736214,
+      "chargement_s": 2.7856055,
+      "tokens_s": 11.55546429306645,
       "memoire_octets": 5630381260,
       "outils": 0.6666666666666666,
       "details_outils": [
@@ -1811,7 +1811,7 @@
       ],
       "rag": 0.8461538461538461,
       "sans_reponse": 1.0,
-      "reponse_s": 5.035534426097706,
+      "reponse_s": 5.066042756771616,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés ?",
