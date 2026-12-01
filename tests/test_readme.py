@@ -115,9 +115,9 @@ def test_lancement_suit_les_reglages():
 
 
 def test_modeles_par_defaut_et_exemple_identiques():
+    """Les défauts de config.py sont ceux du .env.example (et donc du README)."""
     env = (RACINE / ".env.example").read_text(encoding="utf-8")
-    defauts = re.search(
-        r'"EMBED_MODEL", "(.+?)"\)\nEMBED_DIM = _int\("EMBED_DIM", (\d+)\)',
-        (RACINE / "app/config.py").read_text(encoding="utf-8"),
-    )
-    assert f"EMBED_MODEL={defauts[1]}\nEMBED_DIM={defauts[2]}" in env
+    code = (RACINE / "app/config.py").read_text(encoding="utf-8")
+    for nom in ("OLLAMA_MODEL", "EMBED_MODEL", "EMBED_DIM", "SIMILARITY_CUTOFF"):
+        defaut = re.search(rf'''"{nom}", "?([^")]+)"?\)''', code)[1]
+        assert re.search(rf"^{nom}={re.escape(defaut)}$", env, re.M), nom

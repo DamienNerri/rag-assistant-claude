@@ -79,11 +79,11 @@ sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
 docker compose up --build
 ```
 
+Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (compte de démo). Réindexer, base Notion, développement : [`CLAUDE.md`](CLAUDE.md).
+
 ### Modèles
 
 `qwen3.5:9b` pour les réponses et les agents, `embeddinggemma` (768 dimensions) pour la recherche : meilleurs du banc sur ce Mac, voir [le choix](docs/journal/2026-12-01-choix-modeles.md). Changer d'embedding oblige à réindexer et à recalibrer le seuil.
-
-Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (compte de démo). Réindexer, base Notion, développement : [`CLAUDE.md`](CLAUDE.md).
 
 ## 6. Chiffres mesurés
 

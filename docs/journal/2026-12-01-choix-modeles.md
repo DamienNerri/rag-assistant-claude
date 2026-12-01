@@ -12,6 +12,7 @@ pytest -q
 # vrais essais : Qdrant jetable (127.0.0.1:6335, collection agent_test), traçage coupé
 python main.py -u david --reindex -q ""
 python -m eval.calibrer_seuil
+python main.py -u bruno --agent -q "Quelle est la durée de la période d'essai d'un cadre ?"
 python main.py -u alice -q "Quel jour la présence au bureau est-elle obligatoire ?"
 ```
 
@@ -34,31 +35,40 @@ python main.py -u alice -q "Quel jour la présence au bureau est-elle obligatoir
 | qwen3-embedding:0.6b | 81% | 88% | 0.85 | 0.6 Go |
 | nomic-embed-text | 62% | 69% | 0.65 | 0.3 Go |
 
+### Swap et vitesse (hors banc)
+
+Écritures sur le swap (`vm_stat`, « Swapouts ») pendant une génération de 200 tokens, contexte 8192, 20 s de pause entre deux modèles, trois tours en alternant l'ordre, autres applications ouvertes :
+
+| Modèle | Tokens/s | Swap écrit |
+| --- | --- | --- |
+| qwen3.5:9b | 20.2, 20.5, 20.4 | 816, 400, 198 Mo |
+| ministral-3:8b | 16.2, 16.2, 16.2 | 0, 0, 0 Mo |
+
+Un premier essai (non alterné) donnait 1 Go pour qwen3.5 et 0 pour ministral. Le banc donnait 10.3 tokens/s à ministral, en dessous des 15 visés : deux conditions différentes, 16.2 se mesure avec le réglage de l'application.
+
 ### Choix
 
-- **RAG : `qwen3.5:9b`**. Meilleure qualité, à égalité avec ministral-3:8b (92 %), et 20.2 tokens/s contre 10.3 (seuil demandé : 15).
-- **Orchestrateur : `qwen3.5:9b`** aussi, 100 % d'outils, à égalité avec ministral. Même modèle : `OLLAMA_AGENT_MODEL` n'est pas ajouté, il ferait charger deux modèles pour rien.
+- **RAG : `qwen3.5:9b` (inchangé). À faire valider.** Meilleure qualité au banc, à égalité avec ministral-3:8b (92 %, 24/26 chacun, un seul passage). De bout en bout sur `eval/questions.json` : 14 réponses sur 14 avec qwen3.5, 13 sur 14 avec ministral (première classe en train), refus corrects (12/12) et agent correct dans les deux cas. Mais la règle du ticket demande « sans swap », et **ministral est le seul des deux à ne pas swapper**. Les deux critères se contredisent : le statu quo est gardé, sans régression, et Damien tranche. Seul repli plus léger et ≥ 15 tokens/s : ministral (6.2 Go), ou `llama3.2:3b` (3.0 Go, qualité 88 %, outils 58 %).
+- **Orchestrateur : `qwen3.5:9b`**, 100 % d'outils, à égalité avec ministral. Même modèle que le RAG : `OLLAMA_AGENT_MODEL` n'est pas ajouté, il ferait charger deux modèles.
 - **Embedding : `embeddinggemma`**, meilleur MRR (0.97 contre 0.86 pour bge-m3) et plus léger.
 
 ### Seuil
 
 - Scores embeddinggemma, 15 questions de référence (`eval/questions.json`) : plus faible avec réponse **0,3914**, sans réponse **0,4504** : chevauchement, comme avec bge-m3 (0,4913 et 0,5280).
-- À 0,45 (ancien défaut), 3 des 14 questions avec réponse sont perdues (0.3914, 0.4290, 0.4480). À **0,35**, 14/14 et le refus correct : égal à bge-m3 à 0,45. Le refus vient du LLM, pas du seuil.
+- À 0,45 (ancien défaut), 3 des 14 questions avec réponse sont perdues (0.3914, 0.4290, 0.4480). À **0,35**, 14/14 et le refus correct : égal à bge-m3 à 0,45. Le refus vient du LLM, pas du seuil. `eval.calibrer_seuil` propose 0,39 : 0,35 garde une marge de 0,04 sous 0,3914, comme TKT-15 (0,45 sous 0,4913). « Capitale du Pérou » : 0,1181 avec embeddinggemma (0,2818 avec bge-m3), donc sous le seuil, comme l'annonce `docs/demo.md`.
 - Droits (période d'essai, rh) : alice et chloe ne trouvent pas, bruno et david répondent « 4 mois », avec les deux embeddings.
 
-### Le swap
-
-Le swap du Mac passe de 7.9 à 13.8 Go pendant ces essais, avec d'autres applications ouvertes : « sans swap » n'est pas démontré, ni pour qwen3.5 ni pour les autres. qwen3.5 occupe 8.1 Go sur 16.
 
 ## Ce qu'il faut refaire
 
-1. Dans le `.env` de Damien : `SIMILARITY_CUTOFF=0.35` (il contient 0.45, qui l'emporte sur le défaut).
-2. Réindexer la base : 768 dimensions au lieu de 1024, l'ancienne collection ne convient plus.
-3. Relancer `python -m eval.run_eval` et les essais Ragas, mesurés avec bge-m3.
+0. Télécharger le modèle **avant** de réindexer : `ollama pull embeddinggemma`. `build_index` vide la base avant de calculer les vecteurs : sans le modèle, l'index serait perdu (TKT-19).
+1. Dans un `.env` existant : `SIMILARITY_CUTOFF=0.35`, et, s'ils y sont, `EMBED_MODEL=embeddinggemma` et `EMBED_DIM=768` (l'ancien `.env.example` les contenait : sans cela, on resterait en bge-m3 sans erreur, avec un mauvais seuil).
+2. Réindexer la base, API arrêtée (`docker compose stop api`) : 768 dimensions au lieu de 1024, l'ancienne collection ne convient plus. Pour pgvector, `--reindex` recrée la table en 768.
+3. Relancer `python -m eval.run_eval` (Ragas, mesuré avec bge-m3) et refaire les captures de `docs/demo.md` (bge-m3).
 
 ## Comparaison
 
-Entrée précédente : `2026-12-01-TKT-18.md`, 645 tests. Ici : 646, 1 de plus.
+Entrée précédente : `2026-12-01-TKT-18.md`, 645 tests. Ici : 646, 1 de plus ; `ruff check .` OK, `pytest -q` en 11 s. Le nom de l'entrée est celui demandé par le ticket (`choix-modeles`).
 
 - pgvector jetable (768 dimensions, 32 lignes) et orchestrateur `--agent` : période d'essai trouvée par bruno.
 - Ancienne collection 1024 lue avec les nouveaux défauts : erreur Qdrant « Vector dimension error: expected dim: 1024, got 768 ». **Tant que la base n'est pas réindexée, toute question échoue.**
