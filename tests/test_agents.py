@@ -617,7 +617,10 @@ def test_lignes_hors_criteres_jamais_tracees(audit):
 
     class Espion(BaseTracer):
         def _persist_run(self, run):
-            vus.append(repr(run.model_dump() if hasattr(run, "model_dump") else run.dict()))
+            pass
+
+        def _on_run_update(self, run):  # chaque étape, pas seulement la première
+            vus.append(f"{run.run_type}:{run.name} {run.inputs} {run.outputs!r}")
 
     contexte = ContextVar("espion", default=None)
     register_configure_hook(contexte, inheritable=True)
@@ -629,7 +632,8 @@ def test_lignes_hors_criteres_jamais_tracees(audit):
         assert "Garage Lemaire" in orch.ask("Garage Lemaire ?").text
     finally:
         contexte.reset(jeton)
-    assert any("Garage Lemaire" in vu for vu in vus)  # l'espion voit bien les appels
+    # L'espion voit bien la réponse de l'outil, artifact compris.
+    assert any(vu.startswith("tool:rechercher_clients") and "artifact=" in vu for vu in vus)
     assert not any("Imprimerie Moreau" in vu for vu in vus)
 
 
