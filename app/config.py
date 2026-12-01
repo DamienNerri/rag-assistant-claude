@@ -143,6 +143,8 @@ MLFLOW_EXPERIMENT = _str("MLFLOW_EXPERIMENT", "rag-assistant")
 AGENT_MAX_STEPS = _int("AGENT_MAX_STEPS", 12)
 SOURCE_CLIENTS = "Base clients Notion"
 NOT_UNDERSTOOD = "Je n'ai pas compris la demande : reformulez votre question."
+# À côté des réponses des autres agents, pour que la réponse ne paraisse pas complète
+AGENT_FAILED = "Attention, l'agent {} n'a pas pu répondre : reformulez votre question."
 NOTION_DOWN = "La base clients Notion ne répond pas : réessayez plus tard."
 
 # Étapes positives seulement : une consigne comme « si aucun agent ne peut répondre, dis

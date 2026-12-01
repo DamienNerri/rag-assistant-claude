@@ -28,7 +28,7 @@ from pydantic import WithJsonSchema
 from app import config
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
-from app.clients import search_clients, une_ligne
+from app.clients import COL_NOM, COL_STATUT, comparable, search_clients, une_ligne
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -47,6 +47,8 @@ EXPRESSION_VIRGULE = (
 )
 EXPRESSION_ESPACE = "Expression refusée : écrivez les nombres sans espace (12000)."
 JOURS = 7
+# Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
+ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
@@ -80,9 +82,9 @@ def _reponse_lisible(request, handler):
         return handler(request)
     except (RecursionError, MemoryError) as erreur:  # MemoryError : pile de l'analyseur
         raise ReponseIllisibleError from erreur
-    except (ValueError, TypeError) as erreur:
+    except (ValueError, TypeError, OverflowError) as erreur:
         # Seulement ces messages : un réglage faux doit rester visible.
-        if not any(m in str(erreur) for m in ("integer string conversion", "unhashable type")):
+        if not any(m in str(erreur) for m in ILLISIBLES):
             raise
         raise ReponseIllisibleError from erreur
 
@@ -134,6 +136,22 @@ def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
     return bool(debuts) and all(any(m.startswith(d) for m in mots) for d in debuts)
 
 
+def _oublies(lignes: list[dict], nom: str, statut: str, question: str) -> list[str]:
+    """« statut = Résilié » : les valeurs de la base présentes dans la question, non appliquées."""
+    oublies = []
+    for critere, colonne, applique in (("nom", COL_NOM, nom), ("statut", COL_STATUT, statut)):
+        # Inconnue de la base, la valeur appliquée ne trouve rien : elle ne couvre rien.
+        connue = comparable(applique) in {comparable(ligne[colonne]) for ligne in lignes}
+        mots = set(_mots(applique)) if connue else set()
+        for valeur in dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes):
+            # « Garage Lemaire » n'est pas oublié si « Garage Lemaire Fils » est appliqué.
+            if mots.issuperset(_mots(valeur)):
+                continue
+            if _dans_la_question(critere, valeur, question):
+                oublies.append(f"{critere} = {valeur[:CRITERE_MAX]}")
+    return oublies
+
+
 def _calculer(noeud):
     if isinstance(noeud, ast.Constant) and type(noeud.value) in (int, float):
         return noeud.value
@@ -174,19 +192,37 @@ class Trace:
     sources: list[str] = field(default_factory=list)
     # Résultats d'outils, par agent (ou « calculer ») : la réponse vient d'eux seuls.
     resultats: dict[str, list[str]] = field(default_factory=dict)
+    # Agents qui n'ont rien compris, ou répondu sans appeler leur outil.
+    echecs: set[str] = field(default_factory=set)
     verrou: Lock = field(default_factory=Lock, repr=False)
 
     def ajouter(self, nom: str, texte: str) -> None:
         self.resultats.setdefault(nom, []).append(texte)
 
     def reponse(self) -> str:
-        """Textes sans doublon, dans un ordre fixe ; NOT_FOUND seulement s'il n'y a rien d'autre."""
+        """Textes sans doublon, dans un ordre fixe, puis les agents en échec.
+
+        NOT_FOUND seulement s'il n'y a pas d'autre réponse.
+        """
         noms = ("calculer", "documents", "clients", "audit")
         textes = dict.fromkeys(t for nom in noms for t in self.resultats.get(nom, []))
         utiles = [t for t in textes if t not in (config.NOT_FOUND, config.NOT_UNDERSTOOD)]
+        if not utiles and config.NOT_FOUND in textes:
+            utiles = [config.NOT_FOUND]
         if utiles:
-            return "\n\n".join(utiles)
+            return "\n\n".join([*utiles, *self._echecs()])
         return next(iter(textes), config.NOT_FOUND)
+
+    def _echecs(self) -> list[str]:
+        """Une phrase par agent en échec sans réponse à montrer, à côté d'un autre résultat."""
+        vides = {config.NOT_FOUND, config.NOT_UNDERSTOOD}
+        rates = [
+            nom for nom in ("documents", "clients", "audit")
+            if nom in self.echecs and vides.issuperset(self.resultats.get(nom, []))
+        ]
+        if not set(self.resultats).difference(rates):
+            return []  # aucun autre résultat à compléter
+        return [config.AGENT_FAILED.format(nom.capitalize()) for nom in rates]
 
     def ajouter_sources(self, sources) -> None:
         with self.verrou:  # les agents peuvent tourner dans des threads différents
@@ -227,7 +263,8 @@ def clients_agent(model, trace: Trace, notion_client=None):
         """
         nom, statut, licence_payee = _critere(nom), _critere(statut), _oui_non(licence_payee)
         try:
-            texte = search_clients(nom, statut, licence_payee, client=notion_client)
+            lignes = []
+            texte = search_clients(nom, statut, licence_payee, notion_client, lignes)
         # Avant ValueError : leur texte technique ne doit pas être affiché.
         except (NotionClientErrorBase, httpx.HTTPError, httpx.InvalidURL,
                 json.JSONDecodeError, UnicodeError):
@@ -242,6 +279,10 @@ def clients_agent(model, trace: Trace, notion_client=None):
             c for c, v in criteres.items() if v and not _dans_la_question(c, v, trace.question)
         )
         alerte = f"Attention, critère absent de la question : {absents}. " if absents else ""
+        oublies = ", ".join(_oublies(lignes, nom, statut, trace.question))
+        if oublies:
+            # Signalés, pas appliqués : la reconnaissance est approximative.
+            texte += f"\nAttention, critère de la question non appliqué : {oublies}."
         return f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
 
     return _agent(model, [rechercher_clients], config.CLIENTS_PROMPT)
@@ -287,9 +328,12 @@ def delegate(nom: str, agent, trace: Trace) -> str:
         # Ici et pas plus haut : l'erreur d'un autre agent, lancé en même temps, reste visible.
         # Ce qui est déjà obtenu par cet agent n'est pas gardé : il n'est pas allé au bout.
         trace.ajouter(nom, config.NOT_UNDERSTOOD)
+        trace.echecs.add(nom)
         return config.NOT_UNDERSTOOD
     appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
+    if not textes:
+        trace.echecs.add(nom)
     # Sans résultat d'outil, la réponse serait une invention du modèle.
     for texte in textes or [config.NOT_UNDERSTOOD if appels else config.NOT_FOUND]:
         trace.ajouter(nom, texte)
