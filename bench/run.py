@@ -226,8 +226,19 @@ def lancer(args, client) -> dict:
         _mesurer_tout(args, client, embeds, llms, questions, resultats)
     except KeyboardInterrupt:
         resultats["interrompu"] = True
+        _noter_non_mesures(embeds, llms, resultats)
         print("\nInterrompu : les mesures déjà faites sont écrites.")
     return resultats
+
+
+def _noter_non_mesures(embeds, llms, resultats) -> None:
+    """Après Ctrl+C : les modèles prévus mais pas mesurés restent visibles dans le rapport."""
+    if not resultats["embeddings"] and not resultats["llm"]:
+        return  # rien de mesuré : main() n'écrit rien
+    for genre, prevus in (("embeddings", embeds), ("llm", llms)):
+        faits = {ligne["tag"] for ligne in resultats[genre]}
+        resultats[genre] += [{**m, "erreur": "banc interrompu"}
+                             for m in prevus if m["tag"] not in faits]
 
 
 def _mesurer_tout(args, client, embeds, llms, questions, resultats) -> None:

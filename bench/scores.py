@@ -14,7 +14,7 @@ OPERATIONS = {
 
 def normaliser(texte: str) -> str:
     """Minuscules, sans accents ni espaces multiples (insécables compris)."""
-    plat = unicodedata.normalize("NFD", texte.lower())
+    plat = unicodedata.normalize("NFD", texte.lower().replace("’", "'"))
     sans = "".join(c for c in plat if unicodedata.category(c) != "Mn")
     return re.sub(r"\s+", " ", sans).strip()
 
@@ -43,11 +43,29 @@ def score_reponse(question: dict, texte: str) -> float:
     return score_mots_cles(texte, question["mots_cles"])
 
 
+def titres(texte: str, meta: dict) -> set[str]:
+    """Titres portés par un chunk, normalisés, selon son format.
+
+    Word : métadonnée « section » ; Excel : première cellule de la ligne ; Markdown : lignes
+    « # … » ; PDF : lignes « 1. … » et « Objet : … » (une page a souvent plusieurs titres).
+    """
+    if "section" in meta:
+        trouves = [meta["section"]]
+    elif "onglet" in meta:
+        # « Annuaire — Service : Paie ; … » (texte écrit par app.loaders.row_to_text)
+        premiere = texte.partition(" — ")[2].split(" ; ")[0]
+        trouves = [premiere.partition(" : ")[2] or premiere]
+    elif "page" in meta:
+        trouves = re.findall(r"^(?:\d+\.|Objet :)[ \t]+(.+)$", texte, re.MULTILINE)
+    else:
+        trouves = re.findall(r"^#+[ \t]+(.+)$", texte, re.MULTILINE)
+    return {normaliser(t) for t in trouves}
+
+
 def rang_attendu(chunks: list[tuple[str, dict]], source: str, section: str) -> int | None:
     """Rang (à partir de 1) du premier chunk de la bonne source et de la bonne section."""
     for rang, (texte, meta) in enumerate(chunks, start=1):
-        contenu = normaliser(" ".join([texte, *(str(v) for v in meta.values())]))
-        if meta.get("source") == source and normaliser(section) in contenu:
+        if meta.get("source") == source and normaliser(section) in titres(texte, meta):
             return rang
     return None
 
@@ -73,14 +91,23 @@ def calculer_expression(expression: str) -> float | None:
         raise ValueError("expression non prise en charge")
 
     try:
-        propre = expression.replace(",", ".").replace("×", "*").replace("÷", "/").strip()
+        # Écritures courantes d'un modèle : « 137 x 24 », « 1 250 + 399 », « 3 * 49,90 € ».
+        propre = re.sub(r"€|\beuros?\b", "", expression)
+        propre = re.sub(r"(?<=[\d)])\s*[xX]\s*(?=[\d(])", "*", propre)
+        propre = re.sub(r"(?<=\d)[^\S\n]+(?=\d{3}(?![\d.,]))", "", propre)
+        propre = propre.replace(",", ".").replace("×", "*").replace("÷", "/").strip()
         return valeur(ast.parse(propre, mode="eval").body)
     except (ValueError, SyntaxError, ZeroDivisionError, RecursionError, OverflowError, MemoryError):
         return None
 
 
 def outil_correct(appels: list[dict], attendu: dict) -> bool:
-    """Un seul appel, le bon outil, et des arguments valides (résultat ou texte attendu)."""
+    """Un seul appel, le bon outil, et des arguments valides (résultat ou texte attendu).
+
+    Outil attendu None : la demande ne doit déclencher aucun appel.
+    """
+    if attendu["outil"] is None:
+        return not appels
     if len(appels) != 1 or appels[0].get("name") != attendu["outil"]:
         return False
     args = appels[0].get("args") or {}

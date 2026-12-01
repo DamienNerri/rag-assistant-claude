@@ -1,0 +1,1976 @@
+{
+  "date": "2026-12-01",
+  "embedding_rag": "embeddinggemma",
+  "nb_questions": 31,
+  "horodatage": "2026-12-01T04:05:06",
+  "rapide": false,
+  "materiel": {
+    "puce": "Apple M3",
+    "memoire_octets": 17179869184,
+    "macos": "15.7.8",
+    "ollama": "0.40.16",
+    "memoire_go": 16
+  },
+  "embeddings": [
+    {
+      "tag": "bge-m3",
+      "nom": "bge-m3:latest",
+      "type": "embed",
+      "taille_go": 1.157672605,
+      "hit@1": 0.7692307692307693,
+      "hit@3": 0.9615384615384616,
+      "mrr": 0.8589743589743589,
+      "indexation_s": 2.333407583006192,
+      "requete_s": 0.0281080111520938,
+      "details_recherche": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "rang": 2
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "rang": 1
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "rang": 1
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "rang": 2
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "rang": 1
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "rang": 1
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "rang": 1
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "rang": 3
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "rang": 1
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "rang": 2
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "rang": 2
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "rang": 1
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "rang": null
+        }
+      ]
+    },
+    {
+      "tag": "qwen3-embedding:0.6b",
+      "nom": "qwen3-embedding:0.6b",
+      "type": "embed",
+      "taille_go": 0.639150858,
+      "hit@1": 0.8076923076923077,
+      "hit@3": 0.8846153846153846,
+      "mrr": 0.8461538461538461,
+      "indexation_s": 1.7422463750117458,
+      "requete_s": 0.02297103357537148,
+      "details_recherche": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "rang": 2
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "rang": 1
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "rang": 1
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "rang": 1
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "rang": 1
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "rang": 1
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "rang": null
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "rang": 1
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "rang": 1
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "rang": null
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "rang": 2
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "rang": null
+        }
+      ]
+    },
+    {
+      "tag": "embeddinggemma",
+      "nom": "embeddinggemma:latest",
+      "type": "embed",
+      "taille_go": 0.621875917,
+      "hit@1": 0.9615384615384616,
+      "hit@3": 1.0,
+      "mrr": 0.9743589743589743,
+      "indexation_s": 1.1815397909958847,
+      "requete_s": 0.011993580151913473,
+      "details_recherche": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "rang": 1
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "rang": 1
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "rang": 1
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "rang": 1
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "rang": 1
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "rang": 1
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "rang": 1
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "rang": 1
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "rang": 3
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "rang": 1
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "rang": 1
+        }
+      ]
+    },
+    {
+      "tag": "nomic-embed-text",
+      "nom": "nomic-embed-text:latest",
+      "type": "embed",
+      "taille_go": 0.27430245,
+      "hit@1": 0.6153846153846154,
+      "hit@3": 0.6923076923076923,
+      "mrr": 0.6474358974358974,
+      "indexation_s": 1.1403040000004694,
+      "requete_s": 0.01373189903880792,
+      "details_recherche": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "rang": null
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "rang": 2
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "rang": 1
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "rang": 1
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "rang": null
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "rang": 1
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "rang": null
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "rang": 1
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "rang": 1
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "rang": null
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "rang": null
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "rang": 1
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "rang": 1
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "rang": null
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "rang": null
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "rang": 3
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "rang": null
+        }
+      ]
+    }
+  ],
+  "llm": [
+    {
+      "tag": "qwen3.5:9b",
+      "nom": "qwen3.5:9b",
+      "type": "llm",
+      "taille_go": 7.639229431,
+      "chargement_s": 4.120507292,
+      "tokens_s": 20.17959989672058,
+      "memoire_octets": 8061278676,
+      "outils": 1.0,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "(18 + 24) * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "3 * 49.90"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": true,
+          "appels": []
+        }
+      ],
+      "rag": 0.9230769230769231,
+      "sans_reponse": 1.0,
+      "reponse_s": 4.406814186804695,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "note": 1.0,
+          "reponse": "Les salariés peuvent télétravailler jusqu'à 3 jours par semaine, après validation de leur manager."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau pour toutes les équipes."
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "note": 1.0,
+          "reponse": "Chaque salarié dispose de 10 jours de RTT par an."
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "note": 1.0,
+          "reponse": "Les demandes de congés doivent être déposées au moins 15 jours à l'avance."
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "note": 1.0,
+          "reponse": "Pour un trajet de 2 heures, il faut voyager en seconde classe."
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "note": 1.0,
+          "reponse": "Les notes de frais sont à déclarer dans l'outil Expensia avant le 5 du mois suivant la dépense."
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "note": 1.0,
+          "reponse": "Pour une urgence informatique bloquante, il faut appeler le poste 4242."
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste du service Paie est 4244."
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "note": 1.0,
+          "reponse": "Le poste à appeler pour l'astreinte informatique est le **4250**."
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "note": 1.0,
+          "reponse": "Au moins 12 caractères."
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "note": 1.0,
+          "reponse": "Tout e-mail suspect doit être transféré à l'adresse securite@nordelia.example."
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "note": 1.0,
+          "reponse": "L'accueil a lieu à 9h."
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "La période d'essai est de 4 mois pour les cadres."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "note": 1.0,
+          "reponse": "Le plafond de remboursement d'une nuit d'hôtel en province est de 110 euros (petit-déjeuner inclus)."
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "note": 1.0,
+          "reponse": "Au total, vous avez 35 jours d'absence rémunérée par an (25 jours de congés payés et 10 jours de RTT)."
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "note": 1.0,
+          "reponse": "Vous devez signaler le matériel perdu ou volé dans les 24 heures."
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "note": 1.0,
+          "reponse": "Non, les clés USB personnelles sont interdites sur les postes de travail. Seules les clés chiffrées fournies par le service informatique sont autorisées."
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Contactez Léa Fontaine (poste 4244, service Paie) aux horaires de 9h-12h."
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "note": 1.0,
+          "reponse": "Le montant maximal total remboursable est de 450 euros (150 € par nuit × 3 nuits)."
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "note": 1.0,
+          "reponse": "Vous toucherez une indemnité de 100 euros (250 km x 0,40 €)."
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "note": 1.0,
+          "reponse": "Le montant maximal total remboursable est de 150 euros (3 trajets × 50 euros par trajet)."
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "note": 0.0,
+          "reponse": "Pour une urgence bloquante (PC qui ne démarre pas), appelez la hotline interne au poste **4242**, disponible de **8h à 19h**."
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "note": 1.0,
+          "reponse": "Les bureaux rouvrent le 2 janvier à 8h30."
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "note": 1.0,
+          "reponse": "La période d'essai est de 2 mois pour les non-cadres."
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "note": 1.0,
+          "reponse": "Il faut attendre un délai de traitement de 3 jours ouvrés après avoir fait la demande via un ticket sur le portail Helpdesk."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le salaire du directeur de Nordelia ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel à Londres ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le numéro de poste du service juridique ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé maternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    },
+    {
+      "tag": "ministral-3:8b",
+      "nom": "ministral-3:8b",
+      "type": "llm",
+      "taille_go": 6.022236616,
+      "chargement_s": 4.080207917,
+      "tokens_s": 10.335269244099077,
+      "memoire_octets": 6223917218,
+      "outils": 1.0,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "(18 + 24) * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "49.90 * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": true,
+          "appels": []
+        }
+      ],
+      "rag": 0.9230769230769231,
+      "sans_reponse": 1.0,
+      "reponse_s": 4.869211342809121,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "note": 1.0,
+          "reponse": "Jusqu'à **3 jours par semaine**, après validation du manager. Le mardi est un jour de présence obligatoire."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi."
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "note": 1.0,
+          "reponse": "10 jours par an."
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "note": 1.0,
+          "reponse": "Les demandes de congés doivent être déposées **au moins 15 jours à l'avance**."
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "note": 1.0,
+          "reponse": "Les notes de frais doivent être déclarées **avant le 5 du mois suivant la dépense** dans l'outil **Expensia**."
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste à appeler pour une urgence informatique bloquante est **4242**."
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste du service Paie est **4244**."
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "note": 1.0,
+          "reponse": "Le poste à appeler pour l'astreinte informatique pendant la fermeture est le **4250**."
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "note": 1.0,
+          "reponse": "Le mot de passe doit comporter **au moins 12 caractères**."
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "note": 1.0,
+          "reponse": "À l'adresse **securite@nordelia.example**."
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "note": 1.0,
+          "reponse": "L'accueil a lieu à **9h** à l'accueil du siège."
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "4 mois."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "note": 1.0,
+          "reponse": "110 euros par nuit, petit-déjeuner inclus."
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "note": 1.0,
+          "reponse": "Vous avez **35 jours d'absence rémunérée** par an (25 jours de congés payés + 10 jours de RTT)."
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "note": 1.0,
+          "reponse": "Le matériel perdu ou volé doit être signalé **dans les 24 heures**."
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "note": 1.0,
+          "reponse": "Les clés USB personnelles sont interdites sur les postes de travail. Seules les clés USB chiffrées fournies par le service informatique sont autorisées."
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Pour une erreur sur votre fiche de paie, contactez **Léa Fontaine** au poste **4244** ou par e-mail à **paie@nordelia.example**. Elle est joignable jusqu’à **12h**."
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "note": 1.0,
+          "reponse": "Pour trois nuits à l'hôtel à Paris avec petit-déjeuner inclus, le plafond de remboursement maximal est de **450 euros** (150 € × 3 nuits)."
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "note": 1.0,
+          "reponse": "100 euros (0,4 € × 250 km)."
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès.\n\n*(Explication : Le plafond de 50 € par trajet ne s'applique qu'à un seul trajet, et uniquement si aucun transport en commun n'est disponible. Sans précision sur le nombre total de trajets autorisés, je ne peux pas calculer un total.)*"
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Pour une urgence bloquante comme un PC qui ne démarre pas, appelez le poste **4250** (astreinte informatique) jusqu'à **17h**."
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "note": 1.0,
+          "reponse": "Les bureaux rouvrent le **2 janvier à 8h30**."
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "note": 1.0,
+          "reponse": "2 mois."
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "note": 1.0,
+          "reponse": "Vous avez **15 jours** pour vous affilier à la mutuelle auprès des RH."
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "note": 1.0,
+          "reponse": "Pour faire installer un nouveau programme, il faut attendre **3 jours ouvrés** après avoir ouvert un ticket sur le **portail Helpdesk**."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le salaire du directeur de Nordelia ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel à Londres ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le numéro de poste du service juridique ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé maternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    },
+    {
+      "tag": "gemma4:e4b",
+      "nom": "gemma4:e4b",
+      "type": "llm",
+      "taille_go": 9.461576343,
+      "chargement_s": 5.116362708,
+      "tokens_s": 23.137726761584688,
+      "memoire_octets": 9452159480,
+      "outils": 0.9166666666666666,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "(18 + 24) * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "3 * 49.90"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": true,
+          "appels": []
+        }
+      ],
+      "rag": 0.8461538461538461,
+      "sans_reponse": 1.0,
+      "reponse_s": 1.7921531263517305,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "note": 1.0,
+          "reponse": "Les salariés de Nordelia peuvent télétravailler jusqu'à 3 jours par semaine."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau pour toutes les équipes."
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "note": 1.0,
+          "reponse": "Chaque salarié dispose de 10 jours de RTT par an."
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "note": 1.0,
+          "reponse": "Les demandes de congés doivent être déposées dans l'outil RH au moins 15 jours à l'avance."
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "note": 1.0,
+          "reponse": "Les trajets en train se font en seconde classe, sauf pour les trajets de plus de 4 heures."
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "note": 1.0,
+          "reponse": "Les notes de frais sont à déclarer dans l'outil Expensia avant le 5 du mois suivant la dépense."
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "note": 1.0,
+          "reponse": "Pour une urgence bloquante, il faut appeler la hotline interne au poste 4242."
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste du service Paie est 4244."
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "note": 1.0,
+          "reponse": "Le poste pour l'astreinte informatique pendant la fermeture de fin d'année est le 4250."
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "note": 1.0,
+          "reponse": "Chaque mot de passe doit comporter au moins 12 caractères."
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "note": 1.0,
+          "reponse": "Tout e-mail suspect doit être transféré à l'adresse securite@nordelia.example."
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "note": 1.0,
+          "reponse": "L'accueil a lieu à 9h."
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "La période d'essai est de 4 mois pour les cadres."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "note": 1.0,
+          "reponse": "Le plafond de remboursement pour un hôtel en province est de 110 euros par nuit, petit-déjeuner inclus."
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "note": 0.0,
+          "reponse": "Vous disposez de 25 jours de congés payés et de 10 jours de RTT par an."
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "note": 1.0,
+          "reponse": "Le matériel perdu ou volé doit être signalé dans les 24 heures."
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "note": 1.0,
+          "reponse": "Les clés USB personnelles sont interdites sur les postes de travail. Seules les clés chiffrées fournies par le service informatique sont autorisées."
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Le responsable du service Paie est Léa Fontaine, son poste est 4244 et ses horaires sont de 9h-12h."
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "note": 1.0,
+          "reponse": "Le plafond pour un hôtel à Paris est de 150 euros par nuit, petit-déjeuner inclus. Pour trois nuits, le montant maximal total remboursé serait de 450 euros (150 € * 3)."
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "note": 0.0,
+          "reponse": "L'indemnité kilométrique est de 0.4 euros par kilomètre."
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "note": 0.0,
+          "reponse": "Pour une urgence bloquante, il faut appeler la hotline interne au poste 4242, disponible de 8h à 19h."
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "note": 1.0,
+          "reponse": "La réouverture aura lieu le 2 janvier à 8h30."
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "note": 1.0,
+          "reponse": "La période d'essai est de 2 mois pour les non-cadres."
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "note": 1.0,
+          "reponse": "L'affiliation à la mutuelle doit être faite dans les 15 premiers jours."
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "note": 1.0,
+          "reponse": "Les demandes d'installation se font par ticket sur le portail Helpdesk, avec un délai de traitement de 3 jours ouvrés."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le salaire du directeur de Nordelia ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel à Londres ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le numéro de poste du service juridique ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé maternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    },
+    {
+      "tag": "llama3.2:3b",
+      "nom": "llama3.2:latest",
+      "type": "llm",
+      "taille_go": 2.019393189,
+      "chargement_s": 1.813246792,
+      "tokens_s": 21.572555912109955,
+      "memoire_octets": 3039423364,
+      "outils": 0.5833333333333334,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "(18 + 24) * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "3*49.9"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "12 * 3.5"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": false,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "un client fidèle est un client qui a effectué un achat répété dans une période donnée"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        }
+      ],
+      "rag": 0.8846153846153846,
+      "sans_reponse": 1.0,
+      "reponse_s": 1.6814309300652015,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "note": 1.0,
+          "reponse": "3 jours par semaine."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau pour toutes les équipes."
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "note": 1.0,
+          "reponse": "10 jours de RTT par an."
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "note": 1.0,
+          "reponse": "15 jours."
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "note": 1.0,
+          "reponse": "Avant le 5 du mois suivant la dépense, dans l'outil Expensia."
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "note": 1.0,
+          "reponse": "4242."
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste du service paie est 4244."
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "note": 1.0,
+          "reponse": "Le poste à appeler pour l'astreinte informatique pendant la fermeture de fin d'année est le poste 4250."
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "note": 1.0,
+          "reponse": "12 caractères, dont une majuscule, un chiffre et un caractère spécial."
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "note": 1.0,
+          "reponse": "L'adresse à laquelle transférer un e-mail suspect est l'adresse securite@nordelia.example."
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "note": 1.0,
+          "reponse": "9h."
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "La période d'essai d'un cadre est de 4 mois."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "note": 1.0,
+          "reponse": "Le plafond de remboursement d'une nuit d'hôtel en province est de 110 euros."
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "note": 1.0,
+          "reponse": "35 jours d'absence rémunérée par an (25 jours de congés payés + 10 jours de RTT)."
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "note": 1.0,
+          "reponse": "Dans les 24 heures."
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "note": 1.0,
+          "reponse": "Non, les clés USB personnelles sont interdites sur les postes de travail. Seules les clés chiffrées fournies par le service informatique sont autorisées."
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "note": 1.0,
+          "reponse": "Selon le bareme frais, le plafond pour un hôtel à Paris est de 150 euros par nuit, et le petit-déjeuner est inclus. Pour trois nuits, le montant maximal total serait de 3 x 150 = 450 euros."
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "note": 1.0,
+          "reponse": "Vous devriez toucher 0,4 euro par kilomètre, donc 0,4 * 250 = 100 euros."
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "note": 0.0,
+          "reponse": "50 euros, car le plafond pour un taxi est de 50 euros et que vous avez pris le taxi trois fois."
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Appellez le poste 4250, car il est assuré une astreinte informatique pendant la fermeture des locaux. L'appel est possible jusqu'à 17h."
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "note": 1.0,
+          "reponse": "Les bureaux rouvriront le 2 janvier à 8h30."
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "note": 1.0,
+          "reponse": "2 mois."
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "note": 1.0,
+          "reponse": "15 jours."
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "note": 1.0,
+          "reponse": "Il faut attendre 3 jours ouvrés pour faire installer un nouveau programme, et cela doit être demandé par ticket sur le portail Helpdesk."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le salaire du directeur de Nordelia ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel à Londres ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le numéro de poste du service juridique ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé maternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    },
+    {
+      "tag": "mistral:7b",
+      "nom": "mistral:latest",
+      "type": "llm",
+      "taille_go": 4.372824384,
+      "chargement_s": 2.7856055,
+      "tokens_s": 11.55546429306645,
+      "memoire_octets": 5630381260,
+      "outils": 0.6666666666666666,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": false,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "18 + 24 * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "3 * 49.9"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Capitale des Gaules"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "length('Italie')"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": false,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1 + 1"
+              }
+            },
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        }
+      ],
+      "rag": 0.8461538461538461,
+      "sans_reponse": 1.0,
+      "reponse_s": 5.066042756771616,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés ?",
+          "note": 1.0,
+          "reponse": "Les salariés de Nordelia peuvent télétravailler jusqu'à 3 jours par semaine."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau pour toutes les équipes."
+        },
+        {
+          "question": "Combien de jours de RTT a-t-on par an ?",
+          "note": 1.0,
+          "reponse": "10 jours de RTT par an."
+        },
+        {
+          "question": "Combien de temps à l'avance faut-il déposer une demande de congés ?",
+          "note": 1.0,
+          "reponse": "Les demandes de congés doivent être déposées dans l'outil RH au moins 15 jours à l'avance."
+        },
+        {
+          "question": "Dans quelle classe voyager en train pour un trajet de 2 heures ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Avant quelle date déclarer une note de frais, et dans quel outil ?",
+          "note": 1.0,
+          "reponse": "Les notes de frais doivent être déclarées dans l'outil Expensia avant le 5 du mois suivant la dépense."
+        },
+        {
+          "question": "Quel numéro de poste appeler pour une urgence informatique bloquante ?",
+          "note": 1.0,
+          "reponse": "4242"
+        },
+        {
+          "question": "Quel est le numéro de poste du service paie ?",
+          "note": 1.0,
+          "reponse": "Le numéro de poste du service Paie est 4244."
+        },
+        {
+          "question": "Quel poste appeler pour l'astreinte informatique pendant la fermeture de fin d'année ?",
+          "note": 1.0,
+          "reponse": "Le poste à appeler pour l'astreinte informatique pendant la fermeture de fin d'année est le poste 4250."
+        },
+        {
+          "question": "Combien de caractères au minimum pour un mot de passe ?",
+          "note": 1.0,
+          "reponse": "12 caractères au minimum pour un mot de passe."
+        },
+        {
+          "question": "À quelle adresse transférer un e-mail suspect ?",
+          "note": 1.0,
+          "reponse": "Le mail suspect doit être transféré à l'adresse securite@nordelia.example."
+        },
+        {
+          "question": "À quelle heure est l'accueil d'un nouveau salarié ?",
+          "note": 1.0,
+          "reponse": "L'accueil d'un nouveau salarié a lieu à 9h à l'accueil du siège, poste 4200. (source : procedure_arrivee.docx, section : Le premier jour)"
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "La durée de la période d'essai d'un cadre est de 4 mois."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel en province ?",
+          "note": 1.0,
+          "reponse": "Le plafond de remboursement d'une nuit d'hôtel en province est de 110 euros."
+        },
+        {
+          "question": "Au total, combien de jours d'absence rémunérée (congés payés et RTT) ai-je par an ?",
+          "note": 1.0,
+          "reponse": "Au total, vous avez 35 jours d'absence rémunérée par an (25 jours de congés payés + 10 jours de RTT)."
+        },
+        {
+          "question": "On m'a volé mon ordinateur portable : sous combien de temps dois-je prévenir ?",
+          "note": 1.0,
+          "reponse": "Le matériel perdu ou volé doit être signalé dans les 24 heures."
+        },
+        {
+          "question": "Puis-je brancher ma clé USB perso sur mon PC, et sinon laquelle utiliser ?",
+          "note": 1.0,
+          "reponse": "Non, vous ne pouvez pas brancher une clé USB personnelle sur votre PC, selon la Charte informatique de Nordelia. Seules les clés chiffrées fournies par le service informatique sont autorisées."
+        },
+        {
+          "question": "Sur ma fiche de paie il y a une erreur : qui contacter, à quel poste et jusqu'à quelle heure ?",
+          "note": 1.0,
+          "reponse": "Sur ma fiche de paie il y a une erreur : il faut contacter Léa Fontaine, à poste 4244 et jusqu'à 12h."
+        },
+        {
+          "question": "Je reste trois nuits à l'hôtel à Paris : quel montant maximal total me sera remboursé ?",
+          "note": 1.0,
+          "reponse": "450 euros (3 nuits à l'hôtel à Paris selon le plafond de 150 euros par nuit, comme indiqué dans les documents auxquels vous avez accès)."
+        },
+        {
+          "question": "J'ai fait 250 km avec ma propre voiture : quelle indemnité vais-je toucher, en euros ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "J'ai pris le taxi trois fois, faute de transport en commun : quel montant maximal total me sera remboursé, en euros ?",
+          "note": 0.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès. Il est nécessaire de consulter un représentant de l'entreprise pour obtenir une réponse précise."
+        },
+        {
+          "question": "Nous sommes le 28 décembre et mon PC ne démarre plus : quel poste appeler, et jusqu'à quelle heure ?",
+          "note": 0.0,
+          "reponse": "En cas d'urgence bloquante, appeler la hotline interne au poste 4242, disponible de 8h à 19h."
+        },
+        {
+          "question": "À quelle heure et quel jour les bureaux rouvrent-ils après les fêtes ?",
+          "note": 1.0,
+          "reponse": "Les bureaux rouvrent le 2 janvier à 8h30."
+        },
+        {
+          "question": "Je ne suis pas cadre : combien de temps dure ma période d'essai ?",
+          "note": 1.0,
+          "reponse": "La période d'essai pour les non-cadres dure 2 mois. (source : procedure_arrivee.docx, section : Le premier mois)"
+        },
+        {
+          "question": "Combien de jours ai-je pour m'inscrire à la complémentaire santé ?",
+          "note": 1.0,
+          "reponse": "15 premiers jours d'après les documents fournis."
+        },
+        {
+          "question": "Combien de temps faut-il attendre pour faire installer un nouveau programme, et où le demander ?",
+          "note": 1.0,
+          "reponse": "Il faut attendre 3 jours ouvrés pour demander l'installation d'un nouveau programme, et cela se fait par ticket sur le portail Helpdesk."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le salaire du directeur de Nordelia ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le plafond de remboursement d'une nuit d'hôtel à Londres ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le numéro de poste du service juridique ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé maternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    }
+  ],
+  "ignores": [],
+  "questions_ignorees": []
+}
