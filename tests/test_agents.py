@@ -445,6 +445,90 @@ def test_critere_oublie_meme_sans_resultat(audit):
     assert f"{OUBLIE} : statut = Résilié." in orch.ask("Inconnu, résilié ?").text
 
 
+def oublis_de(texte):
+    return [ligne for ligne in texte.splitlines() if ligne.startswith(OUBLIE)]
+
+
+@pytest.mark.parametrize(("question", "criteres", "oublies"), [
+    ("Les actifs et les résiliés ?", [{"statut": "Actif"}, {"statut": "Résilié"}], ""),
+    ("Garage Lemaire et les résiliés ?", [{"nom": "Garage Lemaire"}, {"statut": "Résilié"}], ""),
+    ("Les actifs, résiliés et en attente ?", [{"statut": "Actif"}, {"statut": "Résilié"}],
+     "statut = En attente"),
+    # La valeur inconnue du second appel ne couvre rien.
+    ("Les actifs et les résiliés ?", [{"statut": "Actif"}, {"statut": "Resilie"}],
+     "statut = Résilié"),
+])
+@pytest.mark.parametrize("delegations", [1, 2])
+def test_appels_paralleles_pris_ensemble(audit, question, criteres, oublies, delegations):
+    """Deux appels de l'outil, ou deux délégations : une seule alerte, ou aucune."""
+    appels = [appel("rechercher_clients", **c) for c in criteres]
+    if delegations == 1:
+        messages = [appel("agent_clients"), ensemble(*appels)]
+    else:
+        messages = [ensemble(appel("agent_clients"), appel("agent_clients")), *appels]
+    orch = orchestrateur("chloe", audit, *messages, notion=FakeNotion())
+    texte = orch.ask(question).text
+    assert oublis_de(texte) == ([f"{OUBLIE} : {oublies}."] if oublies else [])
+    assert texte.count("Critères appliqués : ") == 2
+
+
+def test_appel_en_echec_ne_couvre_pas_la_question(audit):
+    """Le second appel est refusé : « résiliés » n'a pas été cherché, il reste signalé."""
+    orch = orchestrateur(
+        "chloe", audit, appel("agent_clients"),
+        ensemble(appel("rechercher_clients", statut="Actif"),
+                 appel("rechercher_clients", statut="Résilié", licence_payee="peut-être")),
+        notion=FakeNotion(),
+    )
+    texte = orch.ask("Les actifs et les résiliés ?").text
+    assert oublis_de(texte) == [f"{OUBLIE} : statut = Résilié."]
+    assert "licence_payee doit valoir" in texte
+
+
+def test_agent_illisible_ne_couvre_pas_la_question(audit):
+    """Une délégation jetée (modèle illisible) ne compte pas, même si l'autre répond."""
+
+    rang = itertools.count()
+
+    class Illisible(FauxModele):
+        def _generate(self, messages, *args, **kwargs):
+            # `next` est atomique : les deux délégations tournent dans des threads différents.
+            if messages[0].content == config.CLIENTS_PROMPT and next(rang) == 1:
+                raise ValueError("Exceeds the limit for integer string conversion")
+            return super()._generate(messages, *args, **kwargs)
+
+    faux = Illisible(messages=iter([
+        ensemble(appel("agent_clients"), appel("agent_clients")),
+        appel("rechercher_clients", statut="Actif"),
+    ]), vus=[], outils=[])
+    orch = Orchestrator(FauxMoteur(), get_user("chloe"), audit, faux, FakeNotion())
+    assert oublis_de(orch.ask("Les actifs et les résiliés ?").text) == [
+        f"{OUBLIE} : statut = Résilié."
+    ]
+
+
+EMBOITES = [{"Client": nom, "Statut": "Actif"}
+            for nom in ("Garage Lemaire", "Garage Lemaire Fils", "Garage Lemaire Pneus")]
+
+
+@pytest.mark.parametrize(("question", "noms", "oublies"), [
+    ("Garage Lemaire et Garage Lemaire Fils ?", ["Garage Lemaire Fils"], ["Garage Lemaire"]),
+    ("Garage Lemaire Fils et Garage Lemaire ?", ["Garage Lemaire Fils"], ["Garage Lemaire"]),
+    ("Garage Lemaire et Garage Lemaire Fils ?", ["Garage Lemaire"], ["Garage Lemaire Fils"]),
+    ("Garage Lemaire et Garage Lemaire Fils ?", ["Garage Lemaire", "Garage Lemaire Fils"], []),
+    # Demandé seul et appliqué : le nom plus court n'est pas oublié.
+    ("Garage Lemaire Fils ?", ["Garage Lemaire Fils"], []),
+    ("Garage Lemaire Fils, le GARAGE LEMAIRE FILS ?", ["Garage Lemaire Fils"], []),
+    ("Le garage Lemaire et Fils ?", ["Garage Lemaire Fils"], []),
+    ("Garage Lemaire Fils et Garage Lemaire Pneus ?",
+     ["Garage Lemaire Fils", "Garage Lemaire Pneus"], []),
+    ("Garage Lemaire ?", ["Garage Lemaire Fils"], ["Garage Lemaire"]),
+])
+def test_noms_emboites(question, noms, oublies):
+    attendus = [f"nom = {nom}" for nom in oublies]
+    assert agents._oublies(EMBOITES, noms, [], question) == attendus
+
+
 def test_agent_en_echec_signale_a_cote_des_autres(audit):
     """Clients illisible, Documents répond : la réponse ne doit pas paraître complète."""
 
@@ -546,7 +630,7 @@ def test_agent_seul_en_echec_rien_a_ajouter(texte):
 ])
 def test_valeurs_de_la_base_oubliees(lignes, applique, oublies):
     base = [{"Client": nom, "Statut": statut} for nom, statut in lignes]
-    assert agents._oublies(base, applique, "", "Le garage Lemaire Fils ?") == oublies
+    assert agents._oublies(base, [applique], [], "Le garage Lemaire Fils ?") == oublies
 
 
 @pytest.mark.parametrize("champ", ["nom", "statut"])
