@@ -1,8 +1,15 @@
 """Fixtures communes : faux modèles et Qdrant en mémoire (ni Ollama ni Docker)."""
 
+import os
 import shutil
 import sqlite3
 from pathlib import Path
+
+# Avant tout import de app : un .env qui active LangSmith ferait sortir les tests sur le réseau
+# (load_dotenv ne remplace pas une variable déjà posée).
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ["LANGSMITH_TRACING_V2"] = "false"  # lue en premier par le SDK
 
 import pytest
 from llama_index.core import Settings

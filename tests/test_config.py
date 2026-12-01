@@ -48,7 +48,9 @@ def test_env_example_liste_toutes_les_variables():
     exemple = (racine / ".env.example").read_text(encoding="utf-8")
     declarees = set(re.findall(r"^([A-Z0-9_]+)=", exemple, flags=re.MULTILINE))
     assert lues, "aucune variable trouvée dans app/config.py"
-    assert lues == declarees
+    # Lues par le SDK LangSmith, pas par app/config.py
+    langsmith = {"LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT"}
+    assert lues | langsmith == declarees
 
 
 def test_variable_vide_garde_le_defaut(monkeypatch):
