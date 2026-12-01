@@ -122,9 +122,13 @@ def reponse_attendue(debut):
     ("Je ne suis pas cadre", "4 mois pour les cadres, 2 mois pour vous.", 1),
     ("Sur ma fiche", "Le service Paie, poste 4244, jusqu'à 12 heures.", 1),
     ("À quelle heure est l'accueil", "À 9 heures.", 1),
+    ("On m'a volé", "Sous 24h.", 1),
+    ("Dans quelle classe", "En 2nde classe.", 1),
+    ("À quelle heure et quel jour", "Le 02 janvier à 8h30.", 1),
+    ("Sur ma fiche", "Pour votre fiche de paie, contactez Hugo Lambert, 4244, 12h.", 2 / 3),
 ])
 def test_bareme_juste_pour_les_formulations_courantes(debut, texte, juste):
-    assert scores.score_reponse(reponse_attendue(debut), texte) == juste
+    assert scores.score_reponse(reponse_attendue(debut), texte) == pytest.approx(juste)
 
 
 def test_aucun_outil_attendu():
@@ -162,6 +166,8 @@ def test_score_sans_reponse_exige_le_message_exact():
 @pytest.mark.parametrize(
     ("expression", "attendu"),
     [("137 * 24", 3288), ("137 x 24", 3288), ("1 250 + 399", 1649), ("3 * 49,90 €", 149.7),
+     ("3 * 49,90 euros", 149.7),
+     ("(18 + 24) x 3", 126), ("3 x (18 + 24)", 126), ("137 X 24", 3288),
      ("(2+3)*4", 20), ("-5 + 2,5", -2.5),
      ("__import__('os')", None), ("2 ** 9999", None), ("1/0", None), ("abc", None)],
 )

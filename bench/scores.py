@@ -92,8 +92,9 @@ def calculer_expression(expression: str) -> float | None:
 
     try:
         # Écritures courantes d'un modèle : « 137 x 24 », « 1 250 + 399 », « 3 * 49,90 € ».
-        propre = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", expression.replace("€", ""))
-        propre = re.sub(r"(?<=\d)[\s\u202f]+(?=\d{3}\b)", "", propre)
+        propre = re.sub(r"€|\beuros?\b", "", expression)
+        propre = re.sub(r"(?<=[\d)])\s*[xX]\s*(?=[\d(])", "*", propre)
+        propre = re.sub(r"(?<=\d)[^\S\n]+(?=\d{3}(?![\d.,]))", "", propre)
         propre = propre.replace(",", ".").replace("×", "*").replace("÷", "/").strip()
         return valeur(ast.parse(propre, mode="eval").body)
     except (ValueError, SyntaxError, ZeroDivisionError, RecursionError, OverflowError, MemoryError):
