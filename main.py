@@ -47,10 +47,11 @@ def main(argv=None) -> int:
     from app.ingest import EmbeddingError
     from app.loaders import DocumentsDirError
     from app.rag import RagEngine  # import lourd : inutile si l'utilisateur est refusé
+    from app.vector_stores import EcritureError
 
     try:
         moteur = RagEngine(reindex=args.reindex)
-    except (DocumentsDirError, EmbeddingError) as erreur:
+    except (DocumentsDirError, EcritureError, EmbeddingError) as erreur:
         print(erreur)
         return 1
 

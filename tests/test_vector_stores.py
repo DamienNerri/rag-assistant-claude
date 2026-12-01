@@ -4,18 +4,21 @@ import socket
 
 import psycopg2
 import pytest
+from llama_index.core import Document
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import TextNode
-from llama_index.core.vector_stores import FilterOperator, MetadataFilter
+from llama_index.core.vector_stores import FilterOperator, MetadataFilter, SimpleVectorStore
 from llama_index.vector_stores.postgres import PGVectorStore
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
 
 from app import config
 from app.access import User, get_user
+from app.ingest import build_index
 from app.rag import access_filter
-from app.vector_stores import PgVectorBackend, QdrantBackend, get_backend
+from app.vector_stores import EcritureError, PgVectorBackend, QdrantBackend, get_backend
 
 
 @pytest.fixture(autouse=True)
@@ -168,3 +171,79 @@ def test_base_inconnue_et_qdrant(monkeypatch):
     monkeypatch.setattr(config, "VECTOR_STORE", "qdrant")
     monkeypatch.setattr("qdrant_client.QdrantClient", lambda **kwargs: object())
     assert isinstance(get_backend(), QdrantBackend)
+
+
+@pytest.fixture
+def pg(sqlite):
+    """PgVectorBackend sur SQLite, qui ne connaît pas ALTER INDEX : requêtes notées."""
+    vues = []
+
+    @event.listens_for(sqlite, "before_cursor_execute", retval=True)
+    def _noter(connexion, curseur, requete, parametres, contexte, plusieurs):
+        vues.append(requete.strip())
+        return ("SELECT 1" if requete.startswith("ALTER INDEX") else requete), parametres
+
+    backend = PgVectorBackend(engine=sqlite, collection_name="docs")
+    with sqlite.begin() as connexion:
+        connexion.execute(text("CREATE TABLE public.data_docs (id int)"))
+        connexion.execute(text("INSERT INTO public.data_docs VALUES (1)"))
+    vues.clear()
+    return backend, vues
+
+
+def _ecrire(engine, *ids):
+    with engine.begin() as connexion:
+        connexion.execute(text("CREATE TABLE public.data_docs__nouveau (id int)"))
+        for i in ids:
+            connexion.execute(text(f"INSERT INTO public.data_docs__nouveau VALUES ({i})"))
+
+
+def _ids(engine):
+    with engine.connect() as connexion:
+        return list(connexion.execute(text("SELECT id FROM public.data_docs")).scalars())
+
+
+def test_pgvector_bascule(pg, sqlite):
+    backend, vues = pg
+    _ecrire(sqlite, 7, 8)
+    vues.clear()
+    backend.basculer(2)
+    # L'index renommé laisse son nom libre pour la réindexation suivante.
+    assert vues[-1] == "ALTER INDEX public.docs__nouveau_idx_1 RENAME TO docs_idx_1"
+    assert _ids(sqlite) == [7, 8]
+    assert inspect(sqlite).get_table_names(schema="public") == ["data_docs"]
+
+
+def test_pgvector_nom_d_index_de_llamaindex():
+    """Le nom renommé par basculer() est bien celui que LlamaIndex donne à l'index."""
+    table = PgVectorBackend()._store("documents__nouveau")._table_class.__table__
+    assert [index.name for index in table.indexes] == ["documents__nouveau_idx_1"]
+
+
+def test_pgvector_incomplet_garde_l_ancienne(pg, sqlite):
+    backend, _ = pg
+    _ecrire(sqlite, 7)
+    with pytest.raises(EcritureError, match="1 chunks écrits au lieu de 2"):
+        backend.basculer(2)
+    assert _ids(sqlite) == [1]
+
+
+def test_pgvector_panne_pendant_l_ecriture(pg, sqlite, monkeypatch):
+    class EnPanne(SimpleVectorStore):
+        def add(self, nodes, **options):
+            raise ConnectionError("base arrêtée")
+
+    backend, _ = pg
+    _ecrire(sqlite, 7)  # reste d'un essai raté
+    monkeypatch.setattr(backend, "_store", lambda nom: EnPanne())
+    monkeypatch.setattr("app.ingest.load_all", lambda: [Document(text="a")])
+    with pytest.raises(ConnectionError, match="base arrêtée"):
+        build_index(reindex=True, backend=backend, embed_model=MockEmbedding(embed_dim=768))
+    assert _ids(sqlite) == [1]
+    assert inspect(sqlite).get_table_names(schema="public") == ["data_docs"]  # reste supprimé
+
+
+def test_pgvector_reset_supprime_aussi_le_reste(pg, sqlite):
+    _ecrire(sqlite, 7)
+    pg[0].reset()
+    assert inspect(sqlite).get_table_names(schema="public") == []

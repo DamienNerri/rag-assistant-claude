@@ -197,7 +197,7 @@ def test_main_lit_l_index_en_tant_que_david(index, embed, memory_backend, monkey
 def test_main_refuse_un_index_vide(index, embed, memory_backend, monkeypatch, capsys):
     client, nom = memory_backend.client, memory_backend.collection_name
     vecteurs = client.get_collection(nom).config.params.vectors
-    client.delete_collection(nom)
+    memory_backend.reset()  # le nom est un alias : il ne se supprime pas comme une collection
     client.create_collection(nom, vectors_config=vecteurs)
     monkeypatch.setattr(vector_stores, "get_backend", lambda: memory_backend)
     monkeypatch.setattr(ingest, "get_embed_model", lambda: embed)
