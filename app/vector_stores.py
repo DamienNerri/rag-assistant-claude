@@ -4,10 +4,15 @@ réindexer sans perdre l'index, preparer() (écrire à côté) puis basculer().
 get_backend() choisit la base selon VECTOR_STORE : le reste du code ne la connaît pas.
 """
 
+import re
+import uuid
+
 from app import config
 
 BASES = ("qdrant", "pgvector")
 SCHEMA = "public"  # schéma PostgreSQL de la table
+PG_TRAVAIL = "__n"  # suffixe de la table pgvector en cours d'écriture
+PG_NOM_MAX = 54
 
 
 class EcritureError(Exception):
@@ -24,8 +29,8 @@ def _verifier(ecrits: int, attendus: int) -> None:
 class QdrantBackend:
     """Collection Qdrant. `client` permet aux tests de passer un QdrantClient(":memory:").
 
-    Après une réindexation, `collection_name` est un alias vers <nom>__a ou <nom>__b : Qdrant
-    ne renomme pas une collection, mais change la cible d'un alias en une seule opération.
+    Après une réindexation, `collection_name` est un alias vers <nom>__v_<unique> : Qdrant ne
+    renomme pas une collection, mais change la cible d'un alias en une seule opération.
     """
 
     dimension = None  # la collection prend celle des vecteurs
@@ -44,14 +49,13 @@ class QdrantBackend:
         return self.client.collection_exists(self.collection_name)
 
     def reset(self) -> None:
-        """Supprime l'index, et les deux collections de travail."""
-        if self._cible() is None:
-            self._supprimer(self.collection_name)
-        for nom in self._versions():
-            self._supprimer(nom)  # supprime aussi l'alias qui la vise
+        """Supprime l'index et ses versions ; jamais une collection d'un autre nom."""
+        from qdrant_client import models
 
-    def _versions(self) -> tuple[str, str]:
-        return f"{self.collection_name}__a", f"{self.collection_name}__b"
+        if self._cible() is not None:
+            self.client.update_collection_aliases([self._sans_alias(models)])
+        self._supprimer(self.collection_name)
+        self._nettoyer()
 
     def _cible(self) -> str | None:
         """Collection que vise l'alias ; None si le nom est une vraie collection, ou rien."""
@@ -60,42 +64,50 @@ class QdrantBackend:
                 return alias.collection_name
         return None
 
-    def _libre(self) -> str:
-        a, b = self._versions()
-        return b if self._cible() == a else a
+    def _sans_alias(self, models):
+        return models.DeleteAliasOperation(
+            delete_alias=models.DeleteAlias(alias_name=self.collection_name)
+        )
 
     def _supprimer(self, nom: str) -> None:
         if self.client.collection_exists(nom):
             self.client.delete_collection(nom)
 
+    def _nettoyer(self, garder: str | None = None) -> None:
+        """Supprime les versions de CET index : l'ancienne, et les restes d'essais ratés."""
+        version = re.compile(re.escape(self.collection_name) + "__v_[0-9a-f]{8}")
+        for collection in self.client.get_collections().collections:
+            if collection.name != garder and version.fullmatch(collection.name):
+                self._supprimer(collection.name)
+
     def preparer(self):
-        """Store vide, à côté de l'index en service, sans le reste d'un essai raté."""
-        self._supprimer(self._libre())
-        return self._store(self._libre())
+        """Store vide, à côté de l'index en service.
+
+        Nom unique : deux réindexations en même temps n'écrivent jamais au même endroit. Rien
+        n'est supprimé avant la bascule, pas même un reste : il peut être le seul exemplaire.
+        """
+        self._nouvelle = f"{self.collection_name}__v_{uuid.uuid4().hex[:8]}"
+        return self._store(self._nouvelle)
 
     def basculer(self, attendus: int) -> None:
         """Met en service ce qui a été écrit dans le store de preparer()."""
         from qdrant_client import models
 
-        nouvelle, ancienne = self._libre(), self._cible()
-        _verifier(self.client.count(nouvelle, exact=True).count, attendus)
+        _verifier(self.client.count(self._nouvelle, exact=True).count, attendus)
         operations = [
             models.CreateAliasOperation(
                 create_alias=models.CreateAlias(
-                    collection_name=nouvelle, alias_name=self.collection_name
+                    collection_name=self._nouvelle, alias_name=self.collection_name
                 )
             )
         ]
-        if ancienne is None:
+        if self._cible() is not None:
+            operations.insert(0, self._sans_alias(models))
+        else:
             # Index d'avant les alias : un alias ne peut pas porter le nom d'une collection.
             self._supprimer(self.collection_name)
-        else:
-            operations.insert(0, models.DeleteAliasOperation(
-                delete_alias=models.DeleteAlias(alias_name=self.collection_name)
-            ))
         self.client.update_collection_aliases(operations)
-        if ancienne is not None:
-            self._supprimer(ancienne)
+        self._nettoyer(garder=self._nouvelle)
 
     def store(self):
         """Renvoie le QdrantVectorStore de LlamaIndex branché sur l'index en service."""
@@ -144,8 +156,16 @@ class PgVectorBackend:
     def __init__(self, engine=None, collection_name: str | None = None):
         from sqlalchemy import create_engine
 
+        # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 caractères de
+        # PostgreSQL, et un autre index ne doit pas porter le nom de la table de travail.
+        nom = collection_name or config.COLLECTION_NAME
+        if len(nom) > PG_NOM_MAX or nom.lower().endswith(PG_TRAVAIL) or "%" in nom:
+            raise ValueError(
+                f"COLLECTION_NAME : {PG_NOM_MAX} caractères au plus avec pgvector, "
+                f"sans « % » et sans finir par « {PG_TRAVAIL} »"
+            )
         # PGVectorStore met le nom en minuscules et le préfixe : exists() doit viser cette table.
-        self.collection_name = (collection_name or config.COLLECTION_NAME).lower()
+        self.collection_name = nom.lower()
         self.dimension = config.EMBED_DIM  # imposée par la colonne de la table
         self.table_name = f"data_{self.collection_name}"
         self.engine = engine or create_engine(self._url("psycopg2"), pool_pre_ping=True)
@@ -189,33 +209,36 @@ class PgVectorBackend:
             self._table(nom).drop(self.engine, checkfirst=True)
 
     def _nouvelle(self) -> str:
-        return f"{self.table_name}__nouveau"
+        return f"{self.table_name}{PG_TRAVAIL}"
 
     def preparer(self):
         """Store vide, à côté de l'index en service, sans le reste d'un essai raté."""
         self._table(self._nouvelle()).drop(self.engine, checkfirst=True)
-        return self._store(f"{self.collection_name}__nouveau")
+        return self._store(f"{self.collection_name}{PG_TRAVAIL}")
 
     def basculer(self, attendus: int) -> None:
         """Remplace l'ancienne table par la nouvelle, en une seule transaction."""
-        from sqlalchemy import func, select, text
+        from sqlalchemy import func, select
         from sqlalchemy.sql.ddl import DropTable
 
         nouvelle = self._table(self._nouvelle())
+        # exec_driver_sql et non text() : « :x » y serait un paramètre.
         citer = self.engine.dialect.identifier_preparer.quote
         with self.engine.begin() as connexion:
+            # Une autre réindexation ne peut plus rien y écrire entre le comptage et la bascule.
+            connexion.exec_driver_sql(f"LOCK TABLE {SCHEMA}.{citer(nouvelle.name)}")
             ecrits = connexion.execute(select(func.count()).select_from(nouvelle)).scalar_one()
             _verifier(ecrits, attendus)
             connexion.execute(DropTable(self._table(), if_exists=True))
-            connexion.execute(text(
+            connexion.exec_driver_sql(
                 f"ALTER TABLE {SCHEMA}.{citer(nouvelle.name)} RENAME TO {citer(self.table_name)}"
-            ))
+            )
             # L'index garde sinon son nom : la réindexation suivante ne pourrait pas le recréer.
-            index = f"{self.collection_name}__nouveau_idx_1"
-            connexion.execute(text(
+            index = f"{self.collection_name}{PG_TRAVAIL}_idx_1"
+            connexion.exec_driver_sql(
                 f"ALTER INDEX {SCHEMA}.{citer(index)} "
                 f"RENAME TO {citer(f'{self.collection_name}_idx_1')}"
-            ))
+            )
 
     def store(self):
         """Renvoie le PGVectorStore de LlamaIndex branché sur l'index en service."""
