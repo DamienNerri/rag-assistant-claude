@@ -43,7 +43,7 @@ Conclure sur la suite logique : déploiement continu sur le cloud du client, ave
 
 ## Plan B : si un service ne répond pas
 
-Captures du 1er décembre 2026 : Swagger sur l'API locale (Qdrant jetable, faux Notion du dépôt), schémas et Actions sur GitHub, MLflow avec le run fait sur la vraie base.
+Captures du 1er décembre 2026 (`qwen3.5:9b`, `embeddinggemma`) : Swagger sur l'API locale (Qdrant jetable, faux Notion du dépôt), MLflow avec un run sur ce Qdrant, schémas et Actions sur GitHub. La capture d'Actions est plus ancienne.
 
 **Minute 0 à 1**
 
@@ -68,11 +68,11 @@ Captures du 1er décembre 2026 : Swagger sur l'API locale (Qdrant jetable, faux 
 10. ![MLflow : scores d'un run](captures/mlflow.png)
 11. ![GitHub Actions : historique de la CI](captures/actions.png)
 
-Réponses réelles en texte (`qwen3.5:9b`, `bge-m3`, avant le passage à `embeddinggemma`). Source : [TKT-17](journal/2026-12-01-TKT-17.md).
+Réponses réelles en texte (`qwen3.5:9b`, `embeddinggemma`). Source : [TKT-26](journal/2026-12-01-TKT-26.md).
 
 | Qui | Route | Question | Réponse |
 | --- | --- | --- | --- |
-| alice | `/ask` | Combien de jours de télétravail par semaine sont autorisés ? | « Les salariés peuvent télétravailler jusqu'à 3 jours par semaine, après validation de leur manager. » (`exemple_guide_interne.md`) |
+| alice | `/ask` | Combien de jours de télétravail par semaine sont autorisés ? | « Les salariés peuvent télétravailler jusqu'à 3 jours par semaine, après validation de leur manager. » (`exemple_guide_interne.md`, `charte_informatique.pdf`) |
 | alice | `/ask` | Quelle est la durée de la période d'essai d'un cadre ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
 | bruno | `/ask` | Quelle est la durée de la période d'essai d'un cadre ? | « La période d'essai est de 4 mois pour les cadres. » (`procedure_arrivee.docx`) |
 | alice | `/chat` | Quels clients n'ont pas payé leur licence, et combien ça représente ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
