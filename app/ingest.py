@@ -74,8 +74,8 @@ def build_index(reindex: bool = False, backend=None, embed_model=None):
     if backend.exists() and not reindex:
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 
-    # Tout ce qui peut échouer passe avant de vider : un dossier absent, un fichier
-    # illisible ou une panne du modèle d'embeddings ne coûte pas l'index.
+    # Lire, découper et vectoriser avant de vider : un dossier absent, un fichier illisible
+    # ou un modèle d'embeddings arrêté ne coûte pas l'index. L'écriture, elle, vient après.
     documents = load_all()
     nodes = embed_model(split(documents))  # remplit embedding : l'index ne le recalcule pas
     backend.reset()
