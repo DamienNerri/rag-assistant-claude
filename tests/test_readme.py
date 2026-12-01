@@ -2,12 +2,25 @@
 
 import json
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from app.access import get_user, peut_utiliser
 from app.auth import check_password
+
+# Faux « sed -i '' 's|motif|texte|' fichier » : la seule forme employée par le README.
+SED = """
+import pathlib, re, sys
+option, suffixe, script, fichier = sys.argv[1:]
+assert (option, suffixe) == ("-i", "")
+_, motif, texte, _ = script.split("|")
+chemin = pathlib.Path(fichier)
+chemin.write_text(re.sub(motif, texte, chemin.read_text("utf-8"), flags=re.M), "utf-8")
+"""
 
 RACINE = Path(__file__).resolve().parent.parent
 README = (RACINE / "README.md").read_text(encoding="utf-8")
@@ -71,10 +84,79 @@ def test_chaque_chiffre_vient_du_journal(mesure):
         assert re.search(rf"(?<![\d.]){attendu}(?!\d|\.\d)", normal), f"{nombre} absent"
 
 
-def test_blocs_bash_sans_commentaire():
+def _blocs_shell(texte):
+    ouverture = r"^[ \t]*```(?:bash|sh|shell|zsh)\b[^\n]*\n"
+    return re.findall(ouverture + r"(.*?)^[ \t]*```", texte, re.S | re.M)
+
+
+def test_blocs_shell_trouve_toutes_les_formes():
+    texte = "```json\nnon\n```\n\n- liste\n\n  ```sh\n  indenté\n  ```\n"
+    for langage in ("bash", "shell", "zsh"):
+        texte += f"\n```{langage}\n{langage}\n```\n"
+    assert [b.strip() for b in _blocs_shell(texte)] == ["indenté", "bash", "shell", "zsh"]
+
+
+@pytest.mark.parametrize("page", ["README.md", "CLAUDE.md"])
+def test_blocs_bash_sans_commentaire(page):
     # zsh interactif (Terminal du Mac) n'accepte pas les commentaires : la commande échoue.
-    for bloc in re.findall(r"```bash\n(.*?)```", README, re.S):
+    blocs = _blocs_shell((RACINE / page).read_text(encoding="utf-8"))
+    assert blocs
+    for bloc in blocs:
         assert "#" not in bloc
+
+
+def test_lancement_rejouable(tmp_path):
+    """Le bloc de lancement, joué deux fois, garde le secret, la base et les réglages."""
+    bloc = next(b for b in _blocs_shell(README) if "sqlite3" in b)
+    (tmp_path / "data").mkdir()
+    for nom in (".env.example", "data/helpdesk.sql"):
+        (tmp_path / nom).write_bytes((RACINE / nom).read_bytes())
+    # ollama, docker, openssl et sqlite3 sont faux ; « sed -i » diffère entre macOS et Linux.
+    faux = tmp_path / "bin"
+    faux.mkdir()
+    commandes = {
+        "ollama": "exit 0",
+        "docker": "exit 0",
+        "openssl": "echo secret$$",
+        "sqlite3": "[ -s \"$1\" ] && exit 1; cat > \"$1\"",
+        "sed": f"exec '{sys.executable}' '{tmp_path}/sed.py' \"$@\"",
+    }
+    for nom, corps in commandes.items():
+        (faux / nom).write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
+        (faux / nom).chmod(0o755)
+    # PATH fermé : seuls ces faux, cp et cat existent, donc ni git, ni curl, ni réseau.
+    for nom in ("cp", "cat"):
+        (faux / nom).symlink_to(shutil.which(nom))
+    (tmp_path / "sed.py").write_text(SED, encoding="utf-8")
+
+    def jouer():
+        shell = ["/bin/sh", "-c", bloc]
+        resultat = subprocess.run(shell, cwd=tmp_path, env={"PATH": str(faux)},
+                                  capture_output=True, text=True, timeout=30)
+        assert (resultat.returncode, resultat.stderr) == (0, "")
+        return (tmp_path / ".env").read_text(encoding="utf-8")
+
+    # Base de 0 octet, laissée par exemple par un sqlite3 interrompu : elle doit être remplie.
+    (tmp_path / "data/helpdesk.db").touch()
+    premier = jouer()
+    assert "\nDATABASE_URL=sqlite:///data/helpdesk.db\n" in premier
+    assert re.search(r"^JWT_SECRET=secret\d+$", premier, re.M)
+    base = (tmp_path / "data/helpdesk.db").read_bytes()
+    assert base
+    personnel = premier.replace("OLLAMA_MODEL=qwen3.5:9b", "OLLAMA_MODEL=mistral")
+    personnel = personnel.replace("sqlite:///data/helpdesk.db", "sqlite:///data/perso.db")
+    assert "mistral" in personnel and "perso.db" in personnel
+    (tmp_path / ".env").write_text(personnel, encoding="utf-8")
+    assert jouer() == personnel
+    assert (tmp_path / "data/helpdesk.db").read_bytes() == base
+    # Dépôt déjà installé dont le .env a disparu : la base existante ne bloque pas le réglage.
+    (tmp_path / ".env").unlink()
+    assert "\nDATABASE_URL=sqlite:///data/helpdesk.db\n" in jouer()
+    # Clone neuf : ni .env, ni base.
+    (tmp_path / ".env").unlink()
+    (tmp_path / "data/helpdesk.db").unlink()
+    assert "\nDATABASE_URL=sqlite:///data/helpdesk.db\n" in jouer()
+    assert (tmp_path / "data/helpdesk.db").read_bytes() == base
 
 
 def test_tous_les_utilisateurs_et_eux_seuls():

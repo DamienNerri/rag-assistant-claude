@@ -68,14 +68,19 @@ Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : 
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`.
+Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
+```
+
+Puis, dans le dossier du dépôt (bloc rejouable : `.env` et la base déjà remplis sont gardés ; si la création de la base échoue en route, `rm -f data/helpdesk.db` avant de rejouer) :
+
+```bash
 ollama pull qwen3.5:9b && ollama pull bge-m3
-cp .env.example .env
-sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
-sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+[ -f .env ] || cp .env.example .env
+[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
+sed -i '' 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env
 docker compose up --build
 ```
 
