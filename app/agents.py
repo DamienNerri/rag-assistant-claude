@@ -15,6 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Annotated, Any
+from uuid import uuid4
 
 import httpx
 from langchain.agents import create_agent
@@ -50,6 +51,8 @@ JOURS = 7
 # Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
 ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
+# Ignorés dans un nom : « Garage Lemaire et Fils » vaut « Garage Lemaire Fils ».
+LIAISONS = frozenset(("et", "de", "du", "des", "d", "la", "le", "les", "l", "m", "mme"))
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
     "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
@@ -129,24 +132,23 @@ def _debuts(valeur: str) -> list[str]:
 
 
 def _sans(mots: list[str], valeur: str) -> list[str]:
-    """Les mots de la question sans la valeur ; inchangés si elle n'y est pas en entier."""
-    debuts, reste, i = _debuts(valeur), [], 0
+    """Les mots de la question sans la valeur, où qu'elle soit ; les liaisons ne comptent pas."""
+    debuts = [d for mot, d in zip(_mots(valeur), _debuts(valeur), strict=True)
+              if mot not in LIAISONS]
+    reste, i = [], 0
     while i < len(mots):
-        suite = mots[i : i + len(debuts)]
-        if debuts and len(suite) == len(debuts) and all(
-            m.startswith(d) for m, d in zip(suite, debuts, strict=True)
-        ):
-            i += len(debuts)
+        fin, trouves = i, 0
+        while fin < len(mots) and trouves < len(debuts):
+            if mots[fin].startswith(debuts[trouves]):
+                trouves += 1
+            elif not trouves or mots[fin] not in LIAISONS:
+                break
+            fin += 1
+        if debuts and trouves == len(debuts):
+            i = fin
         else:
             reste.append(mots[i])
             i += 1
-    if len(reste) < len(mots):
-        return reste
-    for debut in debuts:  # dans le désordre : « Garage Lemaire et Fils »
-        trouve = next((m for m in reste if m.startswith(debut)), None)
-        if trouve is None:
-            return mots
-        reste.remove(trouve)
     return reste
 
 
@@ -175,20 +177,22 @@ def _oublies(
         # Inconnue de la base, la valeur appliquée ne trouve rien : elle ne couvre rien.
         connues = {comparable(ligne[colonne]) for ligne in lignes}
         couvertes = [a for a in dict.fromkeys(appliques) if comparable(a) in connues]
-        # Les plus longues d'abord : « Garage Lemaire » ne doit pas entamer « Garage Lemaire Fils ».
-        couvertes.sort(key=lambda a: len(_mots(a)), reverse=True)
-        for valeur in dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes):
+        valeurs = list(dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes))
+        signalees = []
+        # Les plus longues d'abord : un nom signalé ne signale pas aussi celui qu'il contient.
+        for valeur in sorted(valeurs, key=lambda v: len(_mots(v)), reverse=True):
             mots = set(_mots(valeur))
             if any(set(_mots(a)) == mots for a in couvertes):
                 continue
-            # « Garage Lemaire » n'est oublié, si « Garage Lemaire Fils » est appliqué, que
-            # s'il est encore dans la question une fois ce nom retiré.
+            # « Garage Lemaire » n'est oublié, à côté de « Garage Lemaire Fils », que s'il est
+            # encore dans la question une fois ce nom retiré.
             reste = _mots(question)
-            for appliquee in couvertes:
-                if mots < set(_mots(appliquee)):
-                    reste = _sans(reste, appliquee)
+            plus_longues = [v for v in (*couvertes, *signalees) if mots < set(_mots(v))]
+            for autre in sorted(plus_longues, key=lambda v: len(_mots(v)), reverse=True):
+                reste = _sans(reste, autre)
             if _dans_la_question(critere, valeur, " ".join(reste)):
-                oublies.append(f"{critere} = {valeur[:CRITERE_MAX]}")
+                signalees.append(valeur)
+        oublies += [f"{critere} = {v[:CRITERE_MAX]}" for v in valeurs if v in signalees]
     return oublies
 
 
@@ -234,8 +238,10 @@ class Trace:
     resultats: dict[str, list[str]] = field(default_factory=dict)
     # Agents qui n'ont rien compris, ou répondu sans appeler leur outil.
     echecs: set[str] = field(default_factory=set)
-    # Un élément par appel Clients gardé : lignes de la base, nom et statut appliqués.
-    recherches: list[tuple[list[dict], str, str]] = field(default_factory=list)
+    # Par appel Clients : lignes de la base, nom et statut appliqués. Jamais dans un message :
+    # le traçage (LangSmith) y verrait toute la base. Le message n'en porte que la clé.
+    lectures: dict[str, tuple[list[dict], str, str]] = field(default_factory=dict)
+    gardees: list[str] = field(default_factory=list)  # clés des appels allés au bout
     verrou: Lock = field(default_factory=Lock, repr=False)
 
     def ajouter(self, nom: str, texte: str) -> None:
@@ -253,7 +259,10 @@ class Trace:
         if not utiles and config.NOT_FOUND in textes:
             utiles = [config.NOT_FOUND]
         if utiles:
-            return "\n\n".join([*oublis, *utiles, *self._echecs()])
+            clients = self.resultats.get("clients", [])
+            avant = next((i for i, t in enumerate(utiles) if t in clients), 0)
+            utiles[avant:avant] = oublis
+            return "\n\n".join([*utiles, *self._echecs()])
         return next(iter(textes), config.NOT_FOUND)
 
     def _oublis(self) -> list[str]:
@@ -261,10 +270,11 @@ class Trace:
 
         Signalé, pas appliqué : la reconnaissance est approximative.
         """
+        recherches = [self.lectures[cle] for cle in self.gardees]
         oublies = ", ".join(_oublies(
-            [ligne for lignes, _, _ in self.recherches for ligne in lignes],
-            [nom for _, nom, _ in self.recherches],
-            [statut for _, _, statut in self.recherches],
+            [ligne for lignes, _, _ in recherches for ligne in lignes],
+            [nom for _, nom, _ in recherches],
+            [statut for _, _, statut in recherches],
             self.question,
         ))
         if not oublies:
@@ -310,11 +320,11 @@ def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
 def clients_agent(model, trace: Trace, notion_client=None):
     """Agent Clients : la base Notion en direct. Le total vient du code, pas du LLM."""
 
-    # Artifact : ce que `delegate` note dans la trace, jamais montré au modèle.
+    # Artifact : la clé de la lecture, jamais montrée au modèle ; `delegate` dit si elle compte.
     @tool(return_direct=True, response_format="content_and_artifact")
     def rechercher_clients(
         nom: Texte = "", statut: Texte = "", licence_payee: Texte = ""
-    ) -> tuple[str, tuple | None]:
+    ) -> tuple[str, str | None]:
         """Liste les clients et le total de leurs montants. Laisser vide un critère non demandé.
 
         nom : nom exact du client. statut : statut exact du client.
@@ -339,7 +349,9 @@ def clients_agent(model, trace: Trace, notion_client=None):
         )
         alerte = f"Attention, critère absent de la question : {absents}. " if absents else ""
         reponse = f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
-        return reponse, (lignes, nom, statut)
+        cle = uuid4().hex
+        trace.lectures[cle] = (lignes, nom, statut)
+        return reponse, cle
 
     return _agent(model, [rechercher_clients], config.CLIENTS_PROMPT)
 
@@ -389,7 +401,7 @@ def delegate(nom: str, agent, trace: Trace) -> str:
     appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
     # Seuls les appels gardés comptent : un appel en échec ne couvre pas la question.
-    trace.recherches += [m.artifact for m in appels if m.artifact]
+    trace.gardees += [m.artifact for m in appels if m.artifact]
     if not textes:
         trace.echecs.add(nom)
     # Sans résultat d'outil, la réponse serait une invention du modèle.
