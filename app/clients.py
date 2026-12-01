@@ -120,7 +120,7 @@ def fetch_clients(client=None) -> list[dict[str, str]]:
         options = {"start_cursor": page["next_cursor"]}
 
 
-def _comparable(texte: str | None) -> str:
+def comparable(texte: str | None) -> str:
     """Ni casse, ni espaces (même insécables), ni encodage Unicode, ni caractère invisible."""
     # NFC après le retrait : un caractère invisible peut séparer une lettre de son accent.
     return unicodedata.normalize("NFC", " ".join(une_ligne(texte or "").split())).casefold()
@@ -142,24 +142,30 @@ def _ligne(ligne: dict[str, str]) -> str:
 
 
 def search_clients(nom: str = "", statut: str = "", licence_payee: str = "", client=None) -> str:
-    """TOUS les clients qui correspondent exactement aux critères, et le total des montants.
+    """TOUS les clients qui correspondent exactement aux critères, et le total des montants."""
+    return chercher(nom, statut, licence_payee, client)[0]
+
+
+def chercher(nom: str, statut: str, licence_payee: str, client=None) -> tuple[str, list[dict]]:
+    """Texte de search_clients, et toutes les lignes lues, même hors critères.
 
     Un critère vide n'est pas appliqué ; `licence_payee` vaut « Oui » ou « Non ».
     """
     criteres = {
-        COL_NOM: _comparable(nom),
-        COL_STATUT: _comparable(statut),
-        COL_LICENCE: _comparable(licence_payee),
+        COL_NOM: comparable(nom),
+        COL_STATUT: comparable(statut),
+        COL_LICENCE: comparable(licence_payee),
     }
     if criteres[COL_LICENCE] not in ("", "oui", "non"):
         # « No » ou « impayé » donneraient « aucun client » alors qu'il y a des impayés.
         raise ValueError(f"licence_payee doit valoir « Oui » ou « Non », reçu {licence_payee!r}")
+    lues = fetch_clients(client)
     trouves = [
-        ligne for ligne in fetch_clients(client)
-        if all(not v or _comparable(ligne[colonne]) == v for colonne, v in criteres.items())
+        ligne for ligne in lues
+        if all(not v or comparable(ligne[colonne]) == v for colonne, v in criteres.items())
     ]
     if not trouves:
-        return AUCUN_CLIENT
+        return AUCUN_CLIENT, lues
     total = sum((Decimal(ligne[COL_MONTANT] or 0) for ligne in trouves), Decimal(0))
     lignes = [
         f"{len(trouves)} client(s) trouvé(s), total des montants annuels : {_nombre(total)} €",
@@ -170,4 +176,4 @@ def search_clients(nom: str = "", statut: str = "", licence_payee: str = "", cli
         lignes.append(
             f"Attention : montant non renseigné pour {sans_montant} client(s), total partiel."
         )
-    return "\n".join(lignes)
+    return "\n".join(lignes), lues

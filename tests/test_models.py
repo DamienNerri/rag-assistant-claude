@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import qdrant_client
 from llama_index.core import Document, StorageContext, VectorStoreIndex
 
 from app import config, models, vector_stores
@@ -165,11 +166,11 @@ def test_backend_nom_de_collection_par_defaut(memory_backend):
 def test_get_backend_qdrant(monkeypatch):
     monkeypatch.setattr(config, "VECTOR_STORE", "qdrant")
     monkeypatch.setattr(config, "QDRANT_URL", "http://qdrant-test:6400")
-    backend = vector_stores.get_backend()
-    assert isinstance(backend, QdrantBackend)
-    assert backend.client._client._host == "qdrant-test"
-    assert backend.client._client._port == 6400
-    backend.client.close()
+    appels = []
+    # Un vrai client interroge la version du serveur dès sa création.
+    monkeypatch.setattr(qdrant_client, "QdrantClient", lambda **options: appels.append(options))
+    assert isinstance(vector_stores.get_backend(), QdrantBackend)
+    assert appels == [{"host": "qdrant-test", "port": 6400}]
 
 
 def test_mock_models(mock_models):

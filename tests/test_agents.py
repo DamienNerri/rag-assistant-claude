@@ -358,7 +358,8 @@ def test_boucle_garde_les_resultats(audit):
         "alice", audit, ensemble(appel("calculer", expression="6*7"), appel("agent_documents")),
         *[appel("inconnu") for _ in range(50)],
     )
-    assert orch.ask("boucle").text == "6*7 = 42"
+    echec = config.AGENT_FAILED.format("Documents")
+    assert orch.ask("boucle").text == f"6*7 = 42\n\n{echec}"
     assert len(orch.model.vus) > 2
 
 
@@ -404,6 +405,71 @@ def test_critere_absent_de_la_question_signale(audit, question, criteres, absent
         assert derniere.startswith(f"{ABSENT} : {absents}. Critères appliqués : ")
     else:
         assert derniere.startswith("Critères appliqués : ")
+
+
+OUBLIE = "Attention, critère de la question non appliqué"
+
+
+@pytest.mark.parametrize(("question", "criteres", "oublies"), [
+    ("Quels clients sont résiliés ?", {"licence_payee": "Non"}, "statut = Résilié"),
+    ("Garage Lemaire a-t-il payé ?", {"licence_payee": "Oui"}, "nom = Garage Lemaire"),
+    ("Le GARAGE LEMAIRE est-il actif ?", {}, "nom = Garage Lemaire, statut = Actif"),
+    ("Garage Lemaire ?", {"nom": "Cabinet Vasseur"}, "nom = Garage Lemaire"),
+    ("Les actifs et les résiliés ?", {"statut": "actif"}, "statut = Résilié"),
+    ("Quels clients sont en attente ?", {"statut": " en  ATTENTE"}, ""),
+    ("Garage Lemaire ?", {"nom": "garage lemaire"}, ""),
+    ("Qui n'a pas payé ?", {"licence_payee": "Non"}, ""),
+    ("Le garage est-il à jour ?", {}, ""),
+])
+def test_critere_oublie_signale(audit, question, criteres, oublies):
+    notion = FakeNotion()
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **criteres), notion=notion)
+    lignes = orch.ask(question).text.splitlines()
+    attendues = [f"{OUBLIE} : {oublies}."] if oublies else []
+    assert [ligne for ligne in lignes if ligne.startswith(OUBLIE)] == attendues
+    assert notion.requetes == 3  # 8 lignes par pages de 3 : la base n'est lue qu'une fois
+
+
+def test_critere_oublie_meme_sans_resultat(audit):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", nom="Inconnu"), notion=FakeNotion())
+    assert f"{OUBLIE} : statut = Résilié." in orch.ask("Inconnu, résilié ?").text
+
+
+def test_agent_en_echec_signale_a_cote_des_autres(audit):
+    """Clients illisible, Documents répond : la réponse ne doit pas paraître complète."""
+
+    class Illisible(FauxModele):
+        def _generate(self, messages, *args, **kwargs):
+            if messages[0].content == config.CLIENTS_PROMPT:
+                raise ValueError("Exceeds the limit for integer string conversion")
+            return super()._generate(messages, *args, **kwargs)
+
+    premier = ensemble(appel("agent_clients"), appel("agent_documents"))
+    faux = Illisible(messages=iter([premier, appel("rechercher_documents")]), vus=[], outils=[])
+    orch = Orchestrator(FauxMoteur(), get_user("chloe"), audit, faux, FakeNotion())
+    assert orch.ask("?").text == "Trois jours.\n\n" + config.AGENT_FAILED.format("Clients")
+
+
+@pytest.mark.parametrize(("textes", "signale"), [
+    ([config.NOT_UNDERSTOOD], True),
+    ([config.NOT_FOUND, config.NOT_UNDERSTOOD], True),
+    ([config.NOT_FOUND], False),
+    ([config.NOT_UNDERSTOOD, "4 clients"], False),
+])
+def test_agent_signale_seulement_sans_reponse(textes, signale):
+    trace = Trace(resultats={"documents": ["Trois jours."], "clients": textes})
+    assert (config.AGENT_FAILED.format("Clients") in trace.reponse()) is signale
+
+
+def test_agent_en_echec_signale_a_cote_d_un_introuvable():
+    echec = config.AGENT_FAILED.format("Clients")
+    trace = Trace(resultats={"documents": [config.NOT_FOUND], "clients": [config.NOT_UNDERSTOOD]})
+    assert trace.reponse() == f"{config.NOT_FOUND}\n\n{echec}"
+    assert Trace(resultats={"documents": [config.NOT_FOUND]}).reponse() == config.NOT_FOUND
+    seul = Trace(resultats={"clients": [config.NOT_UNDERSTOOD]})
+    assert seul.reponse() == config.NOT_UNDERSTOOD
 
 
 @pytest.mark.parametrize("champ", ["nom", "statut"])
@@ -469,7 +535,8 @@ def ligne_ollama(outil, arguments):
 @pytest.mark.parametrize("arguments", [
     '{"nom": ' + "9" * 5000 + "}", '{"nom": "' + "9" * 5000 + '"}',
     '{"nom": "' + "[" * 200_000 + '"}', '{"nom": "{{}}"}', '{"nom": "' + "-" * 9000 + '1"}',
-], ids=["nombre", "chaine", "crochets", "accolades", "tirets"])
+    '{"nom": "' + "9" * 400 + '+1j"}',
+], ids=["nombre", "chaine", "crochets", "accolades", "tirets", "complexe"])
 @pytest.mark.parametrize("agent", [True, False])
 def test_reponse_illisible_d_ollama(audit, agent, arguments):
     """La lecture échoue avant tout outil : message clair, question journalisée."""
@@ -480,7 +547,7 @@ def test_reponse_illisible_d_ollama(audit, agent, arguments):
     assert journal(audit) == [("chloe", "?", ["clients"] if agent else [], [])]
 
 
-@pytest.mark.parametrize("erreur", [ValueError, TypeError])
+@pytest.mark.parametrize("erreur", [ValueError, TypeError, OverflowError])
 def test_autre_erreur_du_modele_visible(audit, erreur):
     class Faux(FauxModele):
         def _generate(self, *args, **kwargs):
