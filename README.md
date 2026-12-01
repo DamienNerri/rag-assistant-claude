@@ -6,7 +6,7 @@
 
 Un assistant RAG qui tourne en local et répond aux questions sur des documents internes (PDF, scans, Word, Excel), une base helpdesk SQL et une base clients Notion, sans jamais montrer à un utilisateur ce que ses droits lui interdisent.
 
-Projet construit ticket par ticket avec un agent Claude, à partir du guide « Construire un RAG local de A à Z ». L'entreprise « Nordelia » et toutes ses données sont fictives.
+Projet construit ticket par ticket avec un agent Claude, à partir du guide « Construire un RAG local de A à Z ». Nordelia et ses données sont fictives.
 
 ## 2. Architecture
 
@@ -15,7 +15,7 @@ Indexation : chaque chunk reçoit le niveau d'accès de son document.
 ```mermaid
 flowchart LR
     D["Documents : md, PDF, scans, Word, Excel"] --> L["Lecture (OCR si besoin)"]
-    H["Base helpdesk SQL, sans données personnelles"] --> L
+    H["Base helpdesk SQL, sans la colonne demandeur"] --> L
     A["acces.json : niveau de chaque document"] --> L
     L --> S["Découpage en chunks"]
     S --> E["Embeddings bge-m3 (Ollama)"]
@@ -31,11 +31,11 @@ flowchart LR
     O --> AD["Agent Documents"]
     O -.->|"niveau finance"| AC["Agent Clients"]
     O -.->|"niveau direction"| AA["Agent Audit"]
-    AD -->|"filtre de droits pendant la recherche"| V[("Base vectorielle")]
-    AD --> LLM["LLM local (Ollama)"]
+    AD -->|"filtre de droits, puis seuil"| V[("Base vectorielle")]
+    O & AD & AC & AA --> LLM["LLM local (Ollama)"]
     AC --> N["Notion, en direct"]
     AA --> J[("Journal d'audit")]
-    O -->|"chaque question, même en échec"| J
+    O -->|"chaque question acceptée par l'API"| J
 ```
 
 `/ask` pose la question directement au RAG, avec le même filtre et le même journal.
@@ -44,21 +44,20 @@ flowchart LR
 
 | Choix | Pourquoi |
 | --- | --- |
-| Ollama, `qwen3.5:9b` | Modèle local : avec ce fournisseur, les questions et les extraits restent sur la machine. |
-| `bge-m3` | Embeddings multilingues, toujours locaux, quel que soit le fournisseur du LLM. |
-| LlamaIndex | Découpage, index et recherche filtrée par métadonnées. |
-| LangChain (LangGraph) | Agents et appels d'outils de l'orchestrateur. |
-| Qdrant (défaut) ou pgvector | Filtre de droits appliqué pendant la recherche ; un seul réglage pour changer de base. |
-| Tesseract, pypdf, python-docx, openpyxl | Lecture des scans, PDF, Word et Excel, sans service externe. |
-| Notion (API) | Données clients lues en direct : jamais copiées dans l'index. |
-| FastAPI, PyJWT, Argon2 | API typée, identité portée par un jeton signé, mots de passe jamais stockés en clair. |
-| SQLAlchemy | Journal d'audit et base helpdesk, sur SQLite ou PostgreSQL. |
-| Ragas, MLflow | Mesurer la qualité, garder chaque réglage avec ses scores. |
-| Docker Compose, GitHub Actions | Même lancement partout ; style, tests et image vérifiés à chaque push. |
+| Ollama, `qwen3.5:9b`, `bge-m3` | LLM et embeddings locaux : par défaut, questions et extraits restent sur la machine. |
+| LlamaIndex | Découpage, index et recherche filtrée. |
+| LangChain | Agents et appels d'outils. |
+| Qdrant ou pgvector | Filtre de droits appliqué pendant la recherche. |
+| Tesseract, pypdf, python-docx, openpyxl | Lecture des scans, PDF, Word et Excel sans service externe. |
+| Notion (API) | Données clients lues en direct, jamais indexées. |
+| FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, aucun mot de passe en clair. |
+| SQLAlchemy | Journal d'audit et helpdesk, essayés sur SQLite. |
+| Ragas, MLflow | Mesurer, et garder chaque réglage avec ses scores. |
+| Docker Compose, GitHub Actions | Un seul lancement ; style, tests et image vérifiés à chaque PR et push sur `main`. |
 
 ## 4. Qui voit quoi
 
-Niveaux définis dans [`acces.json`](acces.json). Même réponse (« Je ne trouve pas… ») pour un document absent ou interdit : on ne révèle pas qu'il existe.
+Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : même réponse, « Je ne trouve pas… ».
 
 | Utilisateur | Rôle | Niveaux | Documents publics et helpdesk | Procédure d'arrivée (rh) | Agent Clients (finance) | Agent Audit (direction) |
 | --- | --- | --- | :---: | :---: | :---: | :---: |
@@ -69,67 +68,42 @@ Niveaux définis dans [`acces.json`](acces.json). Même réponse (« Je ne trouv
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama et Git. Les ports 6333 (Qdrant) et 8000 (API) doivent être libres.
+Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié.
 
 ```bash
-ollama pull qwen3.5:9b
-ollama pull bge-m3
-cp .env.example .env   # puis renseigner JWT_SECRET (la commande est dans le fichier)
+git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
+ollama pull qwen3.5:9b && ollama pull bge-m3
+cp .env.example .env
+sqlite3 data/helpdesk.db < data/helpdesk.sql   # helpdesk, facultatif
+sed -i '' 's|^DATABASE_URL=.*|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
+sed -i '' "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env   # sans lui : connexion refusée (503)
 docker compose up --build
 ```
 
-Puis ouvrir <http://localhost:8000/docs> et se connecter avec « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (comptes de démo, définis dans [`scripts/creer_comptes.py`](scripts/creer_comptes.py)).
-
-La base helpdesk et la base clients Notion sont facultatives : voir [`CLAUDE.md`](CLAUDE.md) et [`.env.example`](.env.example).
-
-Développement :
-
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-ruff check . && pytest -q                # ni Ollama ni Docker nécessaires
-python main.py -u alice -q "Combien de jours de télétravail par semaine ?"
-python -m eval.run_eval                  # évaluation, une dizaine de minutes ou plus
-mlflow ui --backend-store-uri sqlite:///mlflow.db
-```
+Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de passe `alice-demo-2026` (compte de démo). Réindexer, base Notion, développement : [`CLAUDE.md`](CLAUDE.md).
 
 ## 6. Chiffres mesurés
 
-Tous mesurés sur un Mac Apple M3, 16 Go. Chaque ligne renvoie à son entrée du [journal](docs/journal/).
-
-| Mesure | Résultat | Source |
+| Mesure (Mac M3, 16 Go) | Résultat | Source |
 | --- | --- | --- |
-| Index de démo | 32 chunks, 28 documents, pages ou lignes | [TKT-14](docs/journal/2026-11-30-TKT-14.md) |
-| `qwen3.5:9b` : vitesse | 20,4 tokens/s, 8,1 Go en mémoire, réponse en 2,8 s | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| `qwen3.5:9b` : qualité RAG, refus, outils | 100 %, 100 %, 100 % | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| `llama3.2:3b` : vitesse | 26,2 tokens/s, 3,0 Go en mémoire | [banc 3](docs/journal/2026-11-30-bench-3.md) |
+| Index de démo, helpdesk compris | 32 chunks | [TKT-14](docs/journal/2026-11-30-TKT-14.md) |
+| `qwen3.5:9b` : vitesse et mémoire | 20,4 tokens/s, 8,1 Go | [banc 3](docs/journal/2026-11-30-bench-3.md) |
 | `bge-m3` : recherche | hit@1 86 %, hit@3 100 %, MRR 0,93 | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| `embeddinggemma` : recherche | hit@1 100 %, hit@3 100 %, MRR 1,00 | [banc 3](docs/journal/2026-11-30-bench-3.md) |
-| Seuil : plus faible score avec réponse | 0,4913 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
-| Seuil : question sans réponse | 0,5280 (chevauchement : aucun seuil ne sépare) | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
+| Plus faible score avec réponse, score sans réponse | 0,4913 et 0,5280 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
 | Seuil retenu | 0,45 | [TKT-15](docs/journal/2026-11-30-TKT-15.md) |
-| Ragas `faithfulness` | 0,964 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Ragas `answer_relevancy` | 0,853 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Ragas `context_precision` | 0,952 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Ragas `context_recall` | 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Questions sans réponse refusées | 1,000 (une seule question) | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Ragas avec un juge plus grand, indépendant | à mesurer | |
-| Bedrock et OpenAI | à mesurer | |
-| Qualité sur un grand corpus de documents | à mesurer | |
+| Ragas : faithfulness, answer_relevancy | 0,964 et 0,853 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
+| Ragas : context_precision, context_recall | 0,952 et 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
+| Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
 
-À lire avec prudence : les scores de qualité du banc sont saturés (tous les LLM sont à 100 %), le juge Ragas est le petit modèle local qui a aussi répondu, et `faithfulness` varie d'un run à l'autre. Les rapports bruts du banc sont dans [`bench/results/`](bench/results/).
+À lire avec prudence : le juge Ragas est le modèle qui répond, son format de prompt est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-11-30-bench-3.md) met tous les LLM à égalité en qualité, et `embeddinggemma` devant `bge-m3` sur peu de questions : choix à revoir sur un corpus plus grand.
 
 ## 7. Limites connues
 
-- Comptes locaux (`comptes.json`) au lieu d'un SSO d'entreprise ; aucune limite de débit sur `/token`.
-- Réindexation manuelle : un document ajouté, ou un niveau changé dans `acces.json`, n'est pris en compte qu'après `--reindex`.
-- Recherche uniquement vectorielle : ni recherche hybride (mots-clés), ni reranker.
-- Petit modèle local, parfois hésitant sur les appels d'outils : le code ne renvoie que des résultats d'outils, jamais la mémoire du modèle.
-- Pas de déploiement cloud : le projet tourne sur une machine, avec Docker.
-- Un LLM distant (`LLM_PROVIDER=bedrock` ou `openai`) recevrait les extraits : le défaut est local.
+- Comptes locaux au lieu d'un SSO, sans limite de débit sur `/token`.
+- Réindexation manuelle. Un document non listé dans `acces.json` est public.
+- Recherche uniquement vectorielle : ni hybride, ni reranker.
+- Petit modèle local, parfois hésitant sur les outils : sans appel d'outil, l'orchestrateur ne répond pas. La réponse documentaire reste rédigée par le modèle, qui peut se tromper.
+- Un LLM distant recevrait questions et extraits ; LangSmith, s'il est activé, aussi.
+- Pas de déploiement cloud.
 
-## Pour aller plus loin
-
-- [Démo de 5 minutes](docs/demo.md)
-- [Journal des tests](docs/journal/README.md), une entrée par ticket ou par mesure
-- [Conventions du dépôt](CLAUDE.md)
+Voir aussi : [démo de 5 minutes](docs/demo.md), [journal des tests](docs/journal/README.md).

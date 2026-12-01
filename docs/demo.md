@@ -4,9 +4,10 @@ But : montrer que l'assistant répond avec ses sources, que les droits tiennent,
 
 ## Avant de commencer (10 minutes avant)
 
-- Ollama lancé, `docker compose up --build`, <http://localhost:8000/docs> ouvert, et poser une première question pour charger le modèle.
-- Deux fenêtres de navigateur (une privée) sur `/docs` : l'une pour alice, l'autre pour chloe. `/docs` garde un seul jeton par page.
-- `mlflow ui --backend-store-uri sqlite:///mlflow.db` (après `python -m eval.run_eval`), onglet [Actions](https://github.com/DamienNerri/rag-assistant-claude/actions) ouvert.
+- Ollama lancé, `docker compose up --build`, <http://localhost:8000/docs> ouvert (Internet requis : Swagger charge ses scripts en ligne).
+- Poser une question moins de 5 minutes avant : Ollama décharge ensuite le modèle.
+- Trois sessions sur `/docs` (fenêtre normale, privée, autre navigateur) : alice, chloe et david. `/docs` garde un seul jeton par page.
+- `mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5050`, dans le venv (5000 est souvent pris par AirPlay ; après `python -m eval.run_eval`), onglet [Actions](https://github.com/DamienNerri/rag-assistant-claude/actions) ouvert.
 - Le schéma du [README](../README.md#2-architecture) affiché.
 - La base clients Notion configurée dans `.env` ; sinon, passer directement au plan B pour la minute 2.
 
@@ -14,7 +15,7 @@ Mots de passe de démo : `<identifiant>-demo-2026`.
 
 ## Minute 0 à 1 : le schéma
 
-Montrer le trajet d'une question dans le README. À dire : « L'utilisateur vient du jeton, jamais de la question. L'orchestrateur ne reçoit que les agents autorisés : une injection de prompt ne peut pas appeler un outil qui n'existe pas. Chaque question est journalisée, même en échec. »
+Montrer le trajet d'une question dans le README. À dire : « L'utilisateur vient du jeton, jamais de la question. L'orchestrateur ne reçoit que les agents autorisés : une injection de prompt ne peut pas appeler un outil qui n'existe pas. Chaque question acceptée par l'API est journalisée. »
 
 ## Minute 1 à 3 : `/docs`, en alice puis en chloe
 
@@ -35,19 +36,28 @@ En chloe, `POST /ask` :
 ## Minute 4 à 5 : l'audit, MLflow et Actions
 
 1. En david, `POST /chat` : « Qui a utilisé l'agent clients ? » → la question de chloe, avec sa date.
-2. MLflow : le run d'évaluation, ses réglages et ses quatre scores Ragas.
-3. Onglet Actions : le style, les tests (dont celui qui prouve qu'un utilisateur ne reçoit jamais un document interdit), puis l'image Docker.
+2. MLflow : un run d'évaluation et ses scores Ragas.
+3. Onglet Actions : le style, les tests (dont celui qui vérifie qu'un utilisateur ne reçoit jamais un document interdit), puis l'image Docker.
 
 Conclure sur la suite logique : déploiement continu sur le cloud du client, avec son SSO.
 
 ## Plan B : si un service ne répond pas
 
-Captures à montrer à la place de l'écran en direct :
+Captures, faites le 1er décembre 2026 sur l'API locale (Qdrant jetable, faux Notion du dépôt) :
 
-- L'API : ![La page /docs de l'API, avec ses cinq routes](captures/api-docs.png)
-- MLflow : ![Les métriques d'un run d'évaluation dans MLflow](captures/mlflow.png)
+1. ![Schéma de l'indexation, affiché par GitHub](captures/schema-1.png)
+2. ![Schéma du trajet d'une question, affiché par GitHub](captures/schema-2.png)
+3. ![alice : télétravail, avec ses sources](captures/alice-teletravail.png)
+4. ![alice : période d'essai introuvable](captures/alice-periode-essai.png)
+5. ![alice : impayés introuvables](captures/alice-impayes.png)
+6. ![chloe : impayés et total](captures/chloe-impayes.png)
+7. ![chloe : hors sujet](captures/hors-sujet.png)
+8. ![chloe : question sans réponse](captures/sans-reponse.png)
+9. ![david : journal d'audit](captures/david-audit.png)
+10. ![MLflow : scores d'un run](captures/mlflow.png)
+11. ![GitHub Actions : historique de la CI](captures/actions.png)
 
-Réponses réelles, obtenues le 1er décembre 2026 (Qdrant jetable, `qwen3.5:9b`, `bge-m3`, faux Notion du dépôt). Source : [TKT-17](journal/2026-12-01-TKT-17.md).
+Réponses réelles en texte (`qwen3.5:9b`, `bge-m3`). Source : [TKT-17](journal/2026-12-01-TKT-17.md).
 
 | Qui | Route | Question | Réponse |
 | --- | --- | --- | --- |
@@ -56,8 +66,8 @@ Réponses réelles, obtenues le 1er décembre 2026 (Qdrant jetable, `qwen3.5:9b`
 | bruno | `/ask` | Quelle est la durée de la période d'essai d'un cadre ? | « La période d'essai est de 4 mois pour les cadres. » (`procedure_arrivee.docx`) |
 | alice | `/chat` | Quels clients n'ont pas payé leur licence, et combien ça représente ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
 | chloe | `/chat` | Quels clients n'ont pas payé leur licence, et combien ça représente ? | « 4 client(s) trouvé(s), total des montants annuels : 12000 € […] » (Base clients Notion) |
-| david | `/ask` | Quelle est la capitale du Pérou ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » (0,1 s) |
-| david | `/ask` | Quelle est la politique de Nordelia sur les voitures de fonction ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
+| chloe | `/ask` | Quelle est la capitale du Pérou ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
+| chloe | `/ask` | Quelle est la politique de Nordelia sur les voitures de fonction ? | « Je ne trouve pas cette information dans les documents auxquels vous avez accès. » |
 | david | `/chat` | Qui a utilisé l'agent clients ? | « 1 utilisation(s) de l'agent clients sur 7 jours […] chloe » |
 
 Si seul le modèle est lent : le dire (c'est un modèle local), et passer à la réponse du tableau.

@@ -1,12 +1,13 @@
 """README et démo : liens valides, et chaque mesure renvoie à une entrée du journal."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
-from app import config
 from app.access import get_user, peut_utiliser
+from app.auth import check_password
 
 RACINE = Path(__file__).resolve().parent.parent
 README = (RACINE / "README.md").read_text(encoding="utf-8")
@@ -25,13 +26,24 @@ def test_liens_et_images_existent(page):
 
 
 def test_badge_de_ci():
-    # Le badge doit viser le vrai fichier de la CI.
+    # Le badge doit viser le vrai fichier de la CI de ce dépôt.
     assert (RACINE / ".github/workflows/ci.yml").exists()
-    assert "actions/workflows/ci.yml/badge.svg" in README.split("## 1.")[0]
+    badge = "https://github.com/DamienNerri/rag-assistant-claude/actions/workflows/ci.yml/badge.svg"
+    assert badge in README.split("## 1.")[0]
 
 
 def test_sept_parties():
     assert re.findall(r"^## (\d)\. ", README, re.M) == list("1234567")
+
+
+def test_ancre_de_la_demo():
+    demo = (RACINE / "docs/demo.md").read_text(encoding="utf-8")
+    assert "README.md#2-architecture" in demo and "## 2. Architecture" in README
+
+
+def test_schemas_mermaid():
+    blocs = re.findall(r"```mermaid\n(\w+)", README)
+    assert blocs == ["flowchart", "flowchart"]
 
 
 def _mesures():
@@ -47,13 +59,23 @@ def test_chaque_chiffre_vient_du_journal(mesure):
         assert source == ""
         return
     chemin = re.search(r"\(([^)]+)\)", source).group(1)
+    assert chemin.startswith("docs/journal/")
     entree = (RACINE / chemin).read_text(encoding="utf-8")
     # Les bancs écrivent « 20.4 » et « 86% », le README « 20,4 » et « 86 % ».
     normal = entree.replace(" %", "%").replace(",", ".")
-    nombres = re.findall(r"\d+(?:,\d+)?(?: %)?", resultat)
+    nombres = re.findall(r"(?<!@)\b\d+(?:,\d+)?(?: %)?", resultat)
+    assert nombres, resultat
     for nombre in nombres:
         attendu = re.escape(nombre.replace(" %", "%").replace(",", "."))
-        assert re.search(rf"(?<![\d.]){attendu}(?![\d])", normal), f"{nombre} absent de {chemin}"
+        # Ni début ni fin d'un nombre plus long : « 20 » ne doit pas être trouvé dans « 20.4 ».
+        assert re.search(rf"(?<![\d.]){attendu}(?!\d|\.\d)", normal), f"{nombre} absent"
+
+
+def test_tous_les_utilisateurs_et_eux_seuls():
+    section = README.split("## 4. ")[1].split("## 5. ")[0]
+    logins = [li.split("|")[1].strip() for li in section.splitlines() if li.startswith("| ")][2:]
+    regles = json.loads((RACINE / "acces.json").read_text(encoding="utf-8"))
+    assert logins == list(regles["utilisateurs"])
 
 
 @pytest.mark.parametrize("login", ["alice", "bruno", "chloe", "david"])
@@ -61,6 +83,11 @@ def test_tableau_des_droits(login):
     user = get_user(login)
     cellules = next(li for li in README.splitlines() if li.startswith(f"| {login} |"))
     champs = [c.strip() for c in cellules.strip("|").split("|")]
+    entetes = next(li for li in README.splitlines() if li.startswith("| Utilisateur |"))
+    assert [c.strip() for c in entetes.strip("|").split("|")][3:] == [
+        "Documents publics et helpdesk", "Procédure d'arrivée (rh)",
+        "Agent Clients (finance)", "Agent Audit (direction)",
+    ]
     oui = {True: "oui", False: "non"}
     assert champs[1:3] == [user.role, ", ".join(user.niveaux)]
     assert champs[3:] == [
@@ -71,9 +98,11 @@ def test_tableau_des_droits(login):
     ]
 
 
-def test_seuil_et_modele_du_readme_sont_les_defauts():
+def test_lancement_suit_les_reglages():
     env = (RACINE / ".env.example").read_text(encoding="utf-8")
-    for nom, attendu in (("OLLAMA_MODEL", "qwen3.5:9b"), ("EMBED_MODEL", "bge-m3")):
-        assert f"{nom}={attendu}" in env and f"`{attendu}`" in README
-    assert "0,45" in README and "SIMILARITY_CUTOFF=0.45" in env
-    assert "demo-2026" in README and config.NOT_FOUND.split(" cette")[0] in README
+    for nom, modele in (("OLLAMA_MODEL", "qwen3.5:9b"), ("EMBED_MODEL", "bge-m3")):
+        assert f"{nom}={modele}" in env and f"ollama pull {modele}" in README
+    assert "SIMILARITY_CUTOFF=0.45" in env and "| Seuil retenu | 0,45 |" in README
+    # Lignes que les commandes sed du README remplacent
+    assert re.search(r"^DATABASE_URL=$", env, re.M) and re.search(r"^JWT_SECRET=$", env, re.M)
+    assert check_password("alice", re.search(r"mot de passe `([^`]+)`", README).group(1))
