@@ -44,9 +44,14 @@ def main(argv=None) -> int:
         return 1
     print(f"Connecté en tant que {user.login} ({user.role}), niveaux : {', '.join(user.niveaux)}")
 
+    from app.loaders import DocumentsDirError
     from app.rag import RagEngine  # import lourd : inutile si l'utilisateur est refusé
 
-    moteur = RagEngine(reindex=args.reindex)
+    try:
+        moteur = RagEngine(reindex=args.reindex)
+    except DocumentsDirError as erreur:
+        print(erreur)
+        return 1
 
     if args.agent:
         # Importés seulement ici : sans --agent, le programme tourne sans eux.

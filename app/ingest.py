@@ -74,10 +74,10 @@ def build_index(reindex: bool = False, backend=None, embed_model=None):
     if backend.exists() and not reindex:
         return VectorStoreIndex.from_vector_store(backend.store(), embed_model=embed_model)
 
-    # Lire et découper avant de vider : un fichier illisible ne coûte pas l'index
-    # (une panne du modèle d'embeddings, si : les vecteurs sont calculés après).
+    # Lire, découper et vectoriser avant de vider : un dossier absent, un fichier illisible
+    # ou un modèle d'embeddings arrêté ne coûte pas l'index. L'écriture, elle, vient après.
     documents = load_all()
-    nodes = split(documents)
+    nodes = embed_model(split(documents))  # remplit embedding : l'index ne le recalcule pas
     backend.reset()
     if not documents:
         print(f"Aucun document à indexer dans {config.DOCUMENTS_DIR}")
