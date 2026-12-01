@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import threading
 import time
 
 import httpx
@@ -368,3 +369,82 @@ def test_pas_de_reponse_si_le_journal_echoue(audit, monkeypatch):
     monkeypatch.setattr(audit, "record", echec)
     with pytest.raises(OSError, match="disque plein"):
         orchestrateur("alice", audit, AIMessage("rien")).ask("x")
+
+
+ABSENT = "Attention, critère absent de la question"
+
+
+@pytest.mark.parametrize(("question", "criteres", "absents"), [
+    ("Quels sont les clients actifs ?", {"statut": "Actif", "licence_payee": "Non"},
+     "licence payée"),
+    ("Qui n'a pas payé ?", {"licence_payee": "Non", "statut": "Actif"}, "statut"),
+    ("Liste des clients", {"statut": "Actif", "licence_payee": "Non"}, "statut, licence payée"),
+    ("Les clients actifs", {"nom": "Garage Lemaire"}, "nom"),
+    ("Quels sont les clients actifs ?", {"statut": "Actif"}, ""),
+    ("Les clients RESILIES", {"statut": "Résilié"}, ""),
+    ("Quels clients sont en attente ?", {"statut": "En attente"}, ""),
+    ("Le garage lemaire est-il à jour ?", {"nom": "Garage Lemaire"}, ""),
+    ("Quelles licences sont impayées ?", {"licence_payee": "Non"}, ""),
+    ("Qui doit encore régler sa facture ?", {"licence_payee": "Non"}, ""),
+])
+def test_critere_absent_de_la_question_signale(audit, question, criteres, absents):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **criteres), notion=FakeNotion())
+    derniere = orch.ask(question).text.splitlines()[-1]
+    if absents:
+        assert derniere.startswith(f"{ABSENT} : {absents}. Critères appliqués : ")
+    else:
+        assert derniere.startswith("Critères appliqués : ")
+
+
+@pytest.mark.parametrize("champ", ["nom", "statut"])
+def test_critere_sans_caractere_non_imprimable(audit, champ):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **{champ: "\x1b[31mGa\ud800rage\u202e"}),
+                         notion=FakeNotion())
+    texte = orch.ask("?").text
+    assert texte.endswith("= [31mGarage")
+    assert all(ligne.isprintable() for ligne in texte.splitlines())
+
+
+@pytest.mark.parametrize("champ", ["nom", "statut", "licence_payee"])
+@pytest.mark.parametrize(
+    "valeur", [10**5000, [10**5000], -(10**5000), "\x1b", "\ud800"],
+    ids=["entier", "liste", "negatif", "esc", "surrogate"],
+)
+def test_aucun_critere_ne_leve_d_exception(audit, champ, valeur):
+    orch = orchestrateur("chloe", audit, appel("agent_clients"),
+                         appel("rechercher_clients", **{champ: valeur}), notion=FakeNotion())
+    assert orch.ask("?").text.endswith("Critères appliqués : aucun")
+
+
+def test_entier_geant_hors_des_criteres(audit):
+    """Même protection pour les autres agents et pour l'orchestrateur."""
+    geant = 10**5000
+    orch = orchestrateur("david", audit, appel("agent_audit", question=geant),
+                         appel("statistiques_questions", jours=geant),
+                         appel("calculer", expression=geant))
+    assert "7 derniers jours" in orch.ask("?").text
+    assert orch.ask("?").text.startswith("Expression refusée")
+
+
+@pytest.mark.parametrize(("expression", "message"), [
+    ("12,5 * 2", "avec un point (12.5)"), ("12 000 / 4", "sans espace (12000)"),
+    ("12\u202f000 + 1", "sans espace (12000)"), ("12\u00a0000,5", "avec un point (12.5)"),
+])
+def test_calculer_explique_le_refus(audit, expression, message):
+    orch = orchestrateur("alice", audit, appel("calculer", expression=expression))
+    texte = orch.ask("?").text
+    assert texte.startswith("Expression refusée") and message in texte
+
+
+def test_verrou_de_trace():
+    """Tant qu'un autre thread tient le verrou, les sources ne sont pas modifiées."""
+    trace = Trace(sources=["a"])
+    fil = threading.Thread(target=trace.ajouter_sources, args=(["a", "b"],), daemon=True)
+    with trace.verrou:
+        fil.start()
+        fil.join(0.2)
+        assert fil.is_alive() and trace.sources == ["a"]
+    fil.join(5)
+    assert not fil.is_alive() and trace.sources == ["a", "b"]

@@ -5,6 +5,7 @@ n'ont pas payé ? » exige une liste complète et à jour, ce qu'un top-k ne gar
 Le filtre est exact et le total est calculé ici : un petit LLM se trompe dans les additions.
 """
 
+import logging
 import unicodedata
 from decimal import Decimal
 
@@ -24,6 +25,12 @@ COLONNES = {
     COL_LICENCE: ("checkbox",),
     COL_MONTANT: ("number",),
 }
+
+# Muet : notion_client écrirait sinon ses avertissements dans la console, en ajoutant un
+# gestionnaire à chaque client créé. Les erreurs, elles, sont levées puis expliquées.
+_JOURNAL_NOTION = logging.getLogger(f"{__name__}.notion")
+_JOURNAL_NOTION.addHandler(logging.NullHandler())
+_JOURNAL_NOTION.propagate = False
 
 AUCUN_CLIENT = "Aucun client ne correspond à ces critères."
 MANQUE = "{} manque dans le .env : la base clients est inaccessible."
@@ -61,7 +68,7 @@ def get_client() -> Client:
     for nom in ("NOTION_TOKEN", "NOTION_DATABASE_ID"):
         if not getattr(config, nom):
             raise ValueError(MANQUE.format(nom))
-    return Client(auth=config.NOTION_TOKEN)
+    return Client(auth=config.NOTION_TOKEN, logger=_JOURNAL_NOTION)
 
 
 def _verifier(proprietes: dict) -> None:
@@ -118,14 +125,19 @@ def _comparable(texte: str | None) -> str:
     return " ".join(unicodedata.normalize("NFC", texte or "").split()).casefold()
 
 
+def une_ligne(texte: str) -> str:
+    """Sur une ligne, espaces réduits, sans caractère non imprimable (ESC, surrogate…)."""
+    return "".join(c for c in " ".join(texte.split()) if c.isprintable())
+
+
 def _ligne(ligne: dict[str, str]) -> str:
     """Une seule ligne de texte par client, nom d'abord.
 
     Une note ne peut imiter ni une ligne (sauts de ligne) ni une colonne (point-virgule).
     """
     colonnes = [COL_NOM, *(colonne for colonne in ligne if colonne != COL_NOM)]
-    valeurs = [(c, " ".join(ligne[c].replace(";", ",").split())) for c in colonnes]
-    return "- " + " ; ".join(f"{colonne} : {v}" for colonne, v in valeurs if v)
+    valeurs = [(c, une_ligne(ligne[c].replace(";", ","))) for c in colonnes]
+    return "- " + " ; ".join(f"{une_ligne(colonne)} : {v}" for colonne, v in valeurs if v)
 
 
 def search_clients(nom: str = "", statut: str = "", licence_payee: str = "", client=None) -> str:

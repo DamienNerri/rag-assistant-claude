@@ -4,6 +4,8 @@ import csv
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
+import notion_client
 import pytest
 
 from app import clients, config
@@ -321,6 +323,30 @@ def test_default_client_is_closed(notion, monkeypatch):
 
 def test_client_uses_the_configured_token(monkeypatch):
     monkeypatch.setattr(config, "NOTION_TOKEN", "faux-jeton")
-    monkeypatch.setattr(clients, "Client", lambda auth: f"client {auth}")
+    monkeypatch.setattr(clients, "Client", lambda auth, logger: f"client {auth}")
 
     assert get_client() == "client faux-jeton"
+
+
+def test_http_error_writes_nothing_to_the_console(monkeypatch, capfd):
+    """Vrai notion_client, mais transport simulé : une erreur 401 est levée sans avertissement."""
+    reponse = {"object": "error", "status": 401, "code": "unauthorized", "message": "secret"}
+    transport = httpx.MockTransport(lambda requete: httpx.Response(401, json=reponse))
+    monkeypatch.setattr(config, "NOTION_TOKEN", "faux-jeton")
+    monkeypatch.setattr(clients, "Client", lambda **options: notion_client.Client(
+        client=httpx.Client(transport=transport), **options
+    ))
+
+    with pytest.raises(notion_client.APIResponseError):
+        search_clients()
+    assert capfd.readouterr() == ("", "")
+
+
+def test_unprintable_characters_are_never_shown(notion):
+    proprietes = notion.lignes[0]["properties"]
+    proprietes["Notes"]["rich_text"] = [{"plain_text": "a\x1b[31mb\ud800c\u202e"}]
+    proprietes["Colonne\x1b"] = propriete("rich_text", "z")
+    texte = search_clients(nom="Boulangeries Delage", client=notion)
+
+    assert "a[31mbc" in texte and "Colonne : z" in texte
+    assert all(ligne.isprintable() for ligne in texte.splitlines())
