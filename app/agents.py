@@ -28,7 +28,7 @@ from pydantic import WithJsonSchema
 from app import config
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
-from app.clients import COL_NOM, COL_STATUT, chercher, comparable, une_ligne
+from app.clients import COL_NOM, COL_STATUT, search_clients, une_ligne
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -47,8 +47,8 @@ EXPRESSION_VIRGULE = (
 )
 EXPRESSION_ESPACE = "Expression refusée : écrivez les nombres sans espace (12000)."
 JOURS = 7
-# Début des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
-ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert")
+# Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
+ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
@@ -137,13 +137,15 @@ def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
 
 
 def _oublies(lignes: list[dict], nom: str, statut: str, question: str) -> list[str]:
-    """« statut = Résilié » : valeurs de la base présentes dans la question, non appliquées."""
+    """« statut = Résilié » : les valeurs de la base présentes dans la question, non appliquées."""
     oublies = []
     for critere, colonne, applique in (("nom", COL_NOM, nom), ("statut", COL_STATUT, statut)):
+        mots = set(_mots(applique))
         for valeur in dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes):
-            if comparable(valeur) != comparable(applique) and _dans_la_question(
-                critere, valeur, question
-            ):
+            # « Garage Lemaire » n'est pas oublié si « Garage Lemaire Fils » est appliqué.
+            if mots.issuperset(_mots(valeur)):
+                continue
+            if _dans_la_question(critere, valeur, question):
                 oublies.append(f"{critere} = {valeur[:CRITERE_MAX]}")
     return oublies
 
@@ -188,6 +190,8 @@ class Trace:
     sources: list[str] = field(default_factory=list)
     # Résultats d'outils, par agent (ou « calculer ») : la réponse vient d'eux seuls.
     resultats: dict[str, list[str]] = field(default_factory=dict)
+    # Agents qui n'ont rien compris, ou répondu sans appeler leur outil.
+    echecs: set[str] = field(default_factory=set)
     verrou: Lock = field(default_factory=Lock, repr=False)
 
     def ajouter(self, nom: str, texte: str) -> None:
@@ -208,14 +212,15 @@ class Trace:
         return next(iter(textes), config.NOT_FOUND)
 
     def _echecs(self) -> list[str]:
-        """Une phrase par agent qui n'a rien compris, et n'a pas d'autre réponse à montrer."""
+        """Une phrase par agent en échec sans réponse à montrer, à côté d'un autre résultat."""
         vides = {config.NOT_FOUND, config.NOT_UNDERSTOOD}
-        return [
-            config.AGENT_FAILED.format(nom.capitalize())
-            for nom in ("documents", "clients", "audit")
-            if config.NOT_UNDERSTOOD in (textes := self.resultats.get(nom, []))
-            and vides.issuperset(textes)
+        rates = [
+            nom for nom in ("documents", "clients", "audit")
+            if nom in self.echecs and vides.issuperset(self.resultats.get(nom, []))
         ]
+        if not set(self.resultats).difference(rates):
+            return []  # rien d'autre à côté : la réponse dit déjà l'échec
+        return [config.AGENT_FAILED.format(nom.capitalize()) for nom in rates]
 
     def ajouter_sources(self, sources) -> None:
         with self.verrou:  # les agents peuvent tourner dans des threads différents
@@ -256,7 +261,8 @@ def clients_agent(model, trace: Trace, notion_client=None):
         """
         nom, statut, licence_payee = _critere(nom), _critere(statut), _oui_non(licence_payee)
         try:
-            texte, lignes = chercher(nom, statut, licence_payee, client=notion_client)
+            lignes = []
+            texte = search_clients(nom, statut, licence_payee, notion_client, lignes)
         # Avant ValueError : leur texte technique ne doit pas être affiché.
         except (NotionClientErrorBase, httpx.HTTPError, httpx.InvalidURL,
                 json.JSONDecodeError, UnicodeError):
@@ -320,9 +326,12 @@ def delegate(nom: str, agent, trace: Trace) -> str:
         # Ici et pas plus haut : l'erreur d'un autre agent, lancé en même temps, reste visible.
         # Ce qui est déjà obtenu par cet agent n'est pas gardé : il n'est pas allé au bout.
         trace.ajouter(nom, config.NOT_UNDERSTOOD)
+        trace.echecs.add(nom)
         return config.NOT_UNDERSTOOD
     appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
+    if not textes:
+        trace.echecs.add(nom)
     # Sans résultat d'outil, la réponse serait une invention du modèle.
     for texte in textes or [config.NOT_UNDERSTOOD if appels else config.NOT_FOUND]:
         trace.ajouter(nom, texte)

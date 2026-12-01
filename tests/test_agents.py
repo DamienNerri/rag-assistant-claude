@@ -452,24 +452,55 @@ def test_agent_en_echec_signale_a_cote_des_autres(audit):
     assert orch.ask("?").text == "Trois jours.\n\n" + config.AGENT_FAILED.format("Clients")
 
 
-@pytest.mark.parametrize(("textes", "signale"), [
-    ([config.NOT_UNDERSTOOD], True),
-    ([config.NOT_FOUND, config.NOT_UNDERSTOOD], True),
-    ([config.NOT_FOUND], False),
-    ([config.NOT_UNDERSTOOD, "4 clients"], False),
+def test_agent_muet_signale_a_cote_des_autres(audit):
+    """Clients répond de mémoire, sans outil : sa réponse est jetée, l'échec doit se voir."""
+
+    class Muet(FauxModele):
+        def _generate(self, messages, *args, **kwargs):
+            if messages[0].content == config.CLIENTS_PROMPT:
+                return modele(AIMessage("Aucun impayé"))._generate(messages)
+            return super()._generate(messages, *args, **kwargs)
+
+    premier = ensemble(appel("agent_clients"), appel("agent_documents"))
+    faux = Muet(messages=iter([premier, appel("rechercher_documents")]), vus=[], outils=[])
+    orch = Orchestrator(FauxMoteur(), get_user("chloe"), audit, faux, FakeNotion())
+    assert orch.ask("?").text == "Trois jours.\n\n" + config.AGENT_FAILED.format("Clients")
+
+
+@pytest.mark.parametrize("nom", ["documents", "clients", "audit"])
+@pytest.mark.parametrize(("textes", "echec", "signale"), [
+    ([config.NOT_UNDERSTOOD], True, True),
+    ([config.NOT_FOUND], True, True),
+    ([config.NOT_FOUND], False, False),  # l'outil a vraiment cherché
+    ([config.NOT_UNDERSTOOD, "4 clients"], True, False),
 ])
-def test_agent_signale_seulement_sans_reponse(textes, signale):
-    trace = Trace(resultats={"documents": ["Trois jours."], "clients": textes})
-    assert (config.AGENT_FAILED.format("Clients") in trace.reponse()) is signale
+def test_agent_signale_seulement_sans_reponse(nom, textes, echec, signale):
+    trace = Trace(resultats={"calculer": ["1+1 = 2"], nom: textes},
+                  echecs={nom} if echec else set())
+    assert (config.AGENT_FAILED.format(nom.capitalize()) in trace.reponse()) is signale
 
 
 def test_agent_en_echec_signale_a_cote_d_un_introuvable():
+    trace = Trace(resultats={"documents": [config.NOT_FOUND], "clients": [config.NOT_UNDERSTOOD]},
+                  echecs={"clients"})
     echec = config.AGENT_FAILED.format("Clients")
-    trace = Trace(resultats={"documents": [config.NOT_FOUND], "clients": [config.NOT_UNDERSTOOD]})
     assert trace.reponse() == f"{config.NOT_FOUND}\n\n{echec}"
-    assert Trace(resultats={"documents": [config.NOT_FOUND]}).reponse() == config.NOT_FOUND
-    seul = Trace(resultats={"clients": [config.NOT_UNDERSTOOD]})
-    assert seul.reponse() == config.NOT_UNDERSTOOD
+
+
+@pytest.mark.parametrize("texte", [config.NOT_FOUND, config.NOT_UNDERSTOOD])
+def test_agent_seul_en_echec_rien_a_ajouter(texte):
+    assert Trace(resultats={"clients": [texte]}, echecs={"clients"}).reponse() == texte
+
+
+@pytest.mark.parametrize(("lignes", "applique", "oublies"), [
+    ([("Garage Lemaire", "Actif"), ("Garage Lemaire Fils", "Actif")], "Garage Lemaire Fils", []),
+    ([("Garage Lemaire", "Actif")], "Garage", ["nom = Garage Lemaire"]),
+    ([("Garage\nLemaire", "Actif")] * 2, "", ["nom = Garage Lemaire"]),
+    ([("garage " * 30, "Actif")], "", ["nom = " + ("garage " * 30)[:agents.CRITERE_MAX]]),
+])
+def test_valeurs_de_la_base_oubliees(lignes, applique, oublies):
+    base = [{"Client": nom, "Statut": statut} for nom, statut in lignes]
+    assert agents._oublies(base, applique, "", "Le garage Lemaire Fils ?") == oublies
 
 
 @pytest.mark.parametrize("champ", ["nom", "statut"])
@@ -547,15 +578,18 @@ def test_reponse_illisible_d_ollama(audit, agent, arguments):
     assert journal(audit) == [("chloe", "?", ["clients"] if agent else [], [])]
 
 
-@pytest.mark.parametrize("erreur", [ValueError, TypeError, OverflowError])
-def test_autre_erreur_du_modele_visible(audit, erreur):
+@pytest.mark.parametrize(("erreur", "message"), [
+    (ValueError, "réglage faux"), (TypeError, "réglage faux"), (OverflowError, "réglage faux"),
+    (OverflowError, "Python int too large to convert to C int"),
+])
+def test_autre_erreur_du_modele_visible(audit, erreur, message):
     class Faux(FauxModele):
         def _generate(self, *args, **kwargs):
-            raise erreur("réglage faux")
+            raise erreur(message)
 
     orch = Orchestrator(FauxMoteur(), get_user("alice"), audit,
                         Faux(messages=iter([]), vus=[], outils=[]))
-    with pytest.raises(erreur, match="réglage faux"):
+    with pytest.raises(erreur, match=message):
         orch.ask("?")
 
 
