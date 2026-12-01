@@ -99,11 +99,11 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | `embeddinggemma` : recherche | hit@1 96 %, hit@3 100 %, MRR 0,97 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
 | Plus faible score avec réponse, score sans réponse | 0,3914 et 0,4504 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
 | Seuil retenu | 0,35 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
-| Ragas : faithfulness, answer_relevancy | 0,964 et 0,853 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
-| Ragas : context_precision, context_recall | 0,952 et 1,000 | [TKT-16](docs/journal/2026-12-01-TKT-16.md) |
+| Ragas : faithfulness, answer_relevancy | 0,964 et 0,835 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
+| Ragas : context_precision, context_recall | 0,988 et 1,000 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Les mesures Ragas datent de `bge-m3`. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand.
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand.
 
 ## 7. Limites connues
 
