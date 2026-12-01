@@ -68,7 +68,7 @@ Captures du 1er décembre 2026 : Swagger sur l'API locale (Qdrant jetable, faux 
 10. ![MLflow : scores d'un run](captures/mlflow.png)
 11. ![GitHub Actions : historique de la CI](captures/actions.png)
 
-Réponses réelles en texte (`qwen3.5:9b`, `bge-m3`). Source : [TKT-17](journal/2026-12-01-TKT-17.md).
+Réponses réelles en texte (`qwen3.5:9b`, `bge-m3`, avant le passage à `embeddinggemma`). Source : [TKT-17](journal/2026-12-01-TKT-17.md).
 
 | Qui | Route | Question | Réponse |
 | --- | --- | --- | --- |

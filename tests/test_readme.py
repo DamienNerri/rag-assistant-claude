@@ -188,9 +188,23 @@ def test_tableau_des_droits(login):
 
 def test_lancement_suit_les_reglages():
     env = (RACINE / ".env.example").read_text(encoding="utf-8")
-    for nom, modele in (("OLLAMA_MODEL", "qwen3.5:9b"), ("EMBED_MODEL", "bge-m3")):
+    for nom, modele in (("OLLAMA_MODEL", "qwen3.5:9b"), ("EMBED_MODEL", "embeddinggemma")):
         assert f"{nom}={modele}" in env and f"ollama pull {modele}" in README
-    assert "SIMILARITY_CUTOFF=0.45" in env and "| Seuil retenu | 0,45 |" in README
+    assert "SIMILARITY_CUTOFF=0.35" in env and "| Seuil retenu | 0,35 |" in README
     # Lignes que les commandes sed du README remplacent
     assert re.search(r"^DATABASE_URL=$", env, re.M) and re.search(r"^JWT_SECRET=$", env, re.M)
     assert check_password("alice", re.search(r"mot de passe `([^`]+)`", README).group(1))
+
+
+def test_modeles_par_defaut_et_exemple_identiques():
+    """Les défauts de config.py sont ceux du .env.example."""
+    env = (RACINE / ".env.example").read_text(encoding="utf-8")
+    code = (RACINE / "app/config.py").read_text(encoding="utf-8")
+    for nom in ("OLLAMA_MODEL", "EMBED_MODEL", "EMBED_DIM", "SIMILARITY_CUTOFF"):
+        defaut = re.search(rf'''"{nom}", "?([^")]+)"?\)''', code)[1]
+        assert re.search(rf"^{nom}={re.escape(defaut)}$", env, re.M), nom
+    assert f"({defauts_dim(env)} dimensions)" in README
+
+
+def defauts_dim(env):
+    return re.search(r"^EMBED_DIM=(\d+)$", env, re.M)[1]

@@ -83,6 +83,9 @@ python -m bench.run --nettoyer
 Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
 (suffixe `-2`, `-3`… si un banc du même jour existe déjà).
 
+Modèles par défaut, choisis par le banc (`docs/journal/2026-12-01-choix-modeles.md`) : `qwen3.5:9b` et
+`embeddinggemma` (768 dimensions). Changer d'embedding : réindexer et recalibrer `SIMILARITY_CUTOFF`.
+
 Pour livrer un ticket : `/ship TKT-<n>` (skill du dépôt, `.claude/skills/ship/SKILL.md`). Elle vérifie,
 fait relire le diff, écrit le journal, ouvre la PR et suit la CI jusqu'au vert, sans jamais merger.
 
