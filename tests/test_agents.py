@@ -1191,3 +1191,15 @@ def test_enumeration_de_noms_qui_se_chevauchent(question, nom, statut, attendu):
     }
     mots, conjonction = agents._decoupe(question)
     assert agents._qualifie(mots, conjonction, nom, statut, autres) is attendu
+
+
+def test_alertes_separees_dans_l_ordre_de_la_question():
+    """Les délégations parallèles finissent dans un ordre qui varie : la sortie, non."""
+    lignes = [{"Client": n, "Statut": s} for n, s in (
+        ("Garage Lemaire", "Actif"), ("Cabinet Vasseur", "Résilié"))]
+    question = "Garage Lemaire et Cabinet Vasseur sont-ils résiliés ?"
+    appels = [("Garage Lemaire", ""), ("Cabinet Vasseur", ""), ("", "Résilié")]
+    attendu = ["nom = Garage Lemaire et statut = Résilié",
+               "nom = Cabinet Vasseur et statut = Résilié"]
+    assert agents._separes(lignes, appels, question) == attendu
+    assert agents._separes(lignes, appels[::-1], question) == attendu

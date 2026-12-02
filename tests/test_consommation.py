@@ -3,15 +3,24 @@
 Ni Ollama, ni réseau : MockLLM (LlamaIndex) et un faux modèle de chat (LangChain).
 """
 
+import importlib
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from llama_index.core import Settings
-from llama_index.core.base.llms.types import CompletionResponse
+from llama_index.core.base.llms.types import (
+    ChatMessage,
+    ChatResponse,
+    CompletionResponse,
+    LLMMetadata,
+)
+from llama_index.core.instrumentation import get_dispatcher
 from llama_index.core.llms import MockLLM
-from llama_index.core.llms.callbacks import llm_completion_callback
+from llama_index.core.llms.callbacks import llm_chat_callback, llm_completion_callback
+from llama_index.core.prompts import PromptTemplate
+from llama_index.llms.ollama import Ollama
 from sqlalchemy import select
 
 from app import api, config, consommation
@@ -185,3 +194,59 @@ def test_apres_la_question_plus_rien_n_est_compte():
         consommation._compter({"prompt_tokens": 3, "completion_tokens": 4})
     consommation._compter({"prompt_tokens": 100, "completion_tokens": 100})
     assert (total.entree, total.sortie) == (3, 4)
+
+
+class MockChatAvecUsage(MockLLM):
+    """Modèle de chat, comme Ollama et OpenAI : LlamaIndex passe par chat(), pas complete()."""
+
+    @property
+    def metadata(self) -> LLMMetadata:
+        return LLMMetadata(is_chat_model=True)
+
+    @llm_chat_callback()
+    def chat(self, messages, **kwargs):
+        return ChatResponse(
+            message=ChatMessage(role="assistant", content="Trois jours de télétravail."),
+            raw={"usage": USAGE_RAG},
+        )
+
+
+def test_rag_d_un_modele_de_chat(engine, journal, qwen):
+    Settings.llm = MockChatAvecUsage()
+    with compter() as total:
+        reponse = engine.ask("Télétravail ?", get_user("alice"))
+    assert reponse.text == "Trois jours de télétravail."
+    assert (total.entree, total.sortie) == (120, 30)
+
+
+class FauxClientOllama:
+    def chat(self, **kwargs):
+        return {"message": {"role": "assistant", "content": "ok"},
+                "prompt_eval_count": 100, "eval_count": 10}
+
+
+@pytest.mark.parametrize("appel", ["chat", "complete", "predict"])
+def test_vrai_ollama_compte_une_seule_fois(appel):
+    """Ollama.complete() appelle chat() : deux événements pour la même réponse."""
+    llm = Ollama(model="x", context_window=4096, client=FauxClientOllama(),
+                 async_client=object())
+    with compter() as total:
+        if appel == "chat":
+            llm.chat([ChatMessage(role="user", content="q")])
+        elif appel == "complete":
+            llm.complete("q")
+        else:
+            llm.predict(PromptTemplate("q"))
+    assert (total.entree, total.sortie) == (100, 10)
+
+
+def test_module_recharge_compte_une_seule_fois():
+    module = importlib.reload(consommation)
+    llm = Ollama(model="x", context_window=4096, client=FauxClientOllama(),
+                 async_client=object())
+    with module.compter() as total:
+        llm.chat([ChatMessage(role="user", content="q")])
+    assert (total.entree, total.sortie) == (100, 10)
+    inscrits = [h for h in get_dispatcher().event_handlers
+                if h.class_name() == "CompteurDeTokens"]
+    assert len(inscrits) == 1

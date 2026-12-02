@@ -4,7 +4,8 @@ Deux bibliothèques appellent le LLM : LlamaIndex (moteur RAG) et LangChain (orc
 agents). Chacune annonce l'usage réel renvoyé par le fournisseur ; on l'additionne ici.
 
 Le compteur de la question en cours est porté par une ContextVar : les agents tournent dans
-des threads qui reçoivent une copie du contexte, et voient donc le même compteur.
+des threads qui reçoivent une copie du contexte (LangGraph, et anyio pour FastAPI), et voient
+donc le même compteur. Un thread lancé sans `contextvars.copy_context()` ne compterait rien.
 """
 
 from collections.abc import Iterator
@@ -32,10 +33,17 @@ class Consommation:
 
     entree: int | None = None
     sortie: int | None = None
-    verrou: Lock = field(default_factory=Lock, repr=False)
+    verrou: Lock = field(default_factory=Lock, repr=False, compare=False)
+    # Réponses brutes déjà comptées : Ollama.complete() appelle chat(), et LlamaIndex annonce
+    # alors deux fois la même réponse (fin de chat, puis fin de complétion).
+    vues: list = field(default_factory=list, repr=False, compare=False)
 
-    def ajouter(self, entree: int | None, sortie: int | None) -> None:
+    def ajouter(self, entree: int | None, sortie: int | None, reponse=None) -> None:
         with self.verrou:  # plusieurs agents peuvent finir en même temps
+            if reponse is not None:
+                if any(vue is reponse for vue in self.vues):
+                    return
+                self.vues.append(reponse)
             if entree is not None:
                 self.entree = (self.entree or 0) + entree
             if sortie is not None:
@@ -72,11 +80,13 @@ def _premier(usage, cles: tuple[str, ...]) -> int | None:
     return None
 
 
-def _compter(usage) -> None:
+def _compter(usage, reponse=None) -> None:
+    """Ajoute l'usage au compteur de la question en cours. `reponse` : la réponse brute,
+    pour ne jamais compter deux fois la même."""
     consommation = _COURANTE.get()
     if consommation is None or usage is None:
         return
-    consommation.ajouter(_premier(usage, CLES_ENTREE), _premier(usage, CLES_SORTIE))
+    consommation.ajouter(_premier(usage, CLES_ENTREE), _premier(usage, CLES_SORTIE), reponse)
 
 
 class _CompteurLangChain(BaseCallbackHandler):
@@ -98,15 +108,21 @@ class _CompteurLlamaIndex(BaseEventHandler):
 
     def handle(self, event, **kwargs) -> None:
         if isinstance(event, LLMChatEndEvent | LLMCompletionEndEvent):
-            _compter(_lire(getattr(event.response, "raw", None), "usage"))
+            brute = getattr(event.response, "raw", None)
+            _compter(_lire(brute, "usage"), brute)
 
 
 # Le hook LangChain lit cette variable à chaque appel : le compteur n'agit que pendant `compter`.
 _HANDLER_LANGCHAIN: ContextVar[_CompteurLangChain | None] = ContextVar(
     "compteur_langchain", default=None
 )
+_COMPTEUR_LANGCHAIN = _CompteurLangChain()
 register_configure_hook(_HANDLER_LANGCHAIN, inheritable=True)
-get_dispatcher().add_event_handler(_CompteurLlamaIndex())
+_DISPATCHER = get_dispatcher()
+# Une seule fois, même si le module est rechargé : sinon chaque usage compterait double.
+if not any(isinstance(h, BaseEventHandler) and h.class_name() == _CompteurLlamaIndex.class_name()
+           for h in _DISPATCHER.event_handlers):
+    _DISPATCHER.add_event_handler(_CompteurLlamaIndex())
 
 
 @contextmanager
@@ -114,7 +130,7 @@ def compter() -> Iterator[Consommation]:
     """Compte les tokens de tous les appels de LLM faits dans ce bloc (et ses threads)."""
     consommation = Consommation()
     jeton = _COURANTE.set(consommation)
-    jeton_handler = _HANDLER_LANGCHAIN.set(_CompteurLangChain())
+    jeton_handler = _HANDLER_LANGCHAIN.set(_COMPTEUR_LANGCHAIN)
     try:
         yield consommation
     finally:

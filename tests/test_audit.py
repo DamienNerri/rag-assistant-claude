@@ -409,3 +409,18 @@ def test_stats_de_l_agent_audit(journal):
     assert "Par fournisseur : ollama (q) : 1 question(s), 7 tokens en entrée" in (
         messages[-1].content
     )
+
+
+def test_colonne_obligatoire_jamais_ajoutee(tmp_path, monkeypatch):
+    """Une colonne NOT NULL ne s'ajoute pas à une base qui a des lignes : erreur claire."""
+    chemin = tmp_path / "ancienne.db"
+    base_ancienne(chemin)
+    monkeypatch.setattr(JOURNAL.c.modele, "nullable", False)
+    with pytest.raises(RuntimeError, match="tokens_entree|modele"):
+        AuditLog(f"sqlite:///{chemin}")
+
+
+@pytest.mark.parametrize("pourcentage", [7, 29, 50, 57, 95, 99])
+def test_centile_sans_flottant(pourcentage):
+    valeurs = list(range(1, 101))
+    assert audit.centile(valeurs, pourcentage) == pourcentage

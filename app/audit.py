@@ -5,7 +5,6 @@ LLM n'est jamais du SQL : c'est au plus une valeur comparée, ou liée comme par
 """
 
 import json
-import math
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
@@ -122,10 +121,14 @@ class AuditLog:
         for colonne in JOURNAL.columns:
             if colonne.name in presentes:
                 continue
+            if not colonne.nullable or colonne.default is not None:
+                # Une colonne obligatoire ne s'ajoute pas à une base qui a déjà des lignes.
+                raise RuntimeError(f"Journal d'audit : la colonne {colonne.name} manque.")
             # Noms et types viennent de JOURNAL, jamais de l'extérieur.
+            nom = self.engine.dialect.identifier_preparer.quote(colonne.name)
             type_ = colonne.type.compile(self.engine.dialect)
             try:
-                ajout = f"ALTER TABLE journal ADD COLUMN {colonne.name} {type_}"
+                ajout = f"ALTER TABLE journal ADD COLUMN {nom} {type_}"
                 with self.engine.begin() as connexion:
                     connexion.execute(text(ajout))
             except DBAPIError:
@@ -215,7 +218,8 @@ def centile(valeurs: list, pourcentage: int):
     """Centile au rang le plus proche : la plus petite valeur qui en a `pourcentage` % sous elle
     ou à son niveau. Toujours une valeur mesurée, jamais une interpolation."""
     tries = sorted(valeurs)
-    return tries[max(1, math.ceil(pourcentage / 100 * len(tries))) - 1]
+    rang = -(-pourcentage * len(tries) // 100)  # arrondi au-dessus, en entiers (pas de flottant)
+    return tries[max(1, rang) - 1]
 
 
 def _latence(entrees) -> str:
