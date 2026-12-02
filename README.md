@@ -63,7 +63,7 @@ flowchart LR
 | FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, mots de passe stockés hachés. |
 | SQLAlchemy | Journal d'audit et helpdesk, essayés sur SQLite. |
 | Garde-fous ([`garde_fou.py`](app/garde_fou.py), [`pii.py`](app/pii.py)) | Injection : consignes suspectes repérées à l'indexation, extraits encadrés et neutralisés (prompt de réponse, prompt du reranker, résultats d'outils), consignes dans un vrai message système. Données personnelles (e-mail, téléphone, IBAN, sécurité sociale, carte) masquées dans la question envoyée au LLM, dans la réponse et dans le journal, chacun réglable. |
-| Coûts / latence ([`consommation.py`](app/consommation.py), [`audit.py`](app/audit.py)) | Tokens annoncés par le fournisseur, fournisseur, modèle et durée de chaque question dans le journal d'audit ; `AuditLog().stats()` (ou l'agent Audit) donne la latence p50/p95 et un coût estimé d'après `PRIX_*`. |
+| Coûts / latence ([`consommation.py`](app/consommation.py), [`audit.py`](app/audit.py)) | Tokens annoncés par le fournisseur, fournisseur, modèle et durée de chaque question dans le journal d'audit ; `AuditLog().stats()` (ou l'agent Audit) donne la latence p50/p95 et un coût estimé d'après `PRIX_*`, affiché en `DEVISE` (sans conversion). |
 | Ragas, MLflow | Mesurer, et garder chaque réglage avec ses scores. |
 | Docker Compose, GitHub Actions | Un seul lancement ; style, tests et image vérifiés à chaque PR et push sur `main`. |
 
@@ -121,7 +121,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Reranker `llm` (hybride, 10 candidats, 24 questions du banc) : latence recherche + reranker p50, p95 | 2,6 s, 7,8 s | [TKT-45](docs/journal/2026-12-02-TKT-45.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI en vrai (latence, coût : celui du dessus est estimé) | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand. Le coût OpenAI applique son tarif aux tokens comptés par `qwen3.5:9b` : ordre de grandeur, pas une facture. Les prix par défaut sont en dollars, même si `stats` affiche « € ».
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand. Le coût OpenAI applique son tarif aux tokens comptés par `qwen3.5:9b` : ordre de grandeur, pas une facture. Les prix par défaut sont en dollars : `stats` affiche « USD » (réglage `DEVISE`, sans conversion).
 
 ## 7. Limites connues
 

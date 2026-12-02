@@ -244,7 +244,8 @@ def _latence(entrees) -> str:
 
 
 def cout(fournisseur: str | None, tokens_entree: int, tokens_sortie: int) -> float | None:
-    """Coût estimé en €, d'après config.PRIX ; None pour un fournisseur sans prix connu."""
+    """Coût estimé en config.DEVISE, d'après config.PRIX ; None pour un fournisseur sans prix
+    connu."""
     if fournisseur not in config.PRIX:
         return None
     prix_entree, prix_sortie = config.PRIX[fournisseur]
@@ -253,7 +254,8 @@ def cout(fournisseur: str | None, tokens_entree: int, tokens_sortie: int) -> flo
 
 def _par_fournisseur(entrees) -> str:
     """« ollama (qwen3.5:9b) : 3 question(s), 1200 tokens en entrée, 300 en sortie, coût
-    estimé 0.0000 € ». Les entrées d'avant TKT-32 n'ont ni fournisseur ni tokens."""
+    estimé 0.0000 USD » (config.DEVISE). Les entrées d'avant TKT-32 n'ont ni fournisseur ni
+    tokens."""
     groupes = defaultdict(list)
     for entree in entrees:
         groupes[entree.fournisseur].append(entree)
@@ -277,7 +279,10 @@ def _par_fournisseur(entrees) -> str:
         if len(comptees) < len(groupe):
             partie += f" (sur {len(comptees)} question(s))"
         estime = cout(fournisseur, entree, sortie)
-        partie += ", coût inconnu" if estime is None else f", coût estimé {estime:.4f} €"
+        if estime is None:
+            partie += ", coût inconnu"
+        else:
+            partie += f", coût estimé {estime:.4f} {config.DEVISE}"
         parties.append(partie)
     return " ; ".join(parties)
 
