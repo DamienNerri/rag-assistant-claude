@@ -11,7 +11,7 @@ from langchain_core.tools import tool
 from app import config
 from app.access import get_user
 from app.ingest import build_index
-from app.loaders import LOADERS
+from app.loaders import LOADERS, SOURCE_HELPDESK
 from app.models import get_chat_model, get_embed_model
 from app.vector_stores import QdrantBackend
 from bench import scores
@@ -24,8 +24,6 @@ TOKENS_VITESSE = 200
 K_MAX = 3  # on garde les 3 premiers extraits : hit@1, hit@3 et MRR
 # Utilisateur qui voit tous les niveaux : le banc mesure les modèles, pas les droits.
 UTILISATEUR = "david"
-# Source des extraits du helpdesk (app/loaders.py, load_sql)
-SOURCE_HELPDESK = "Base helpdesk"
 
 
 class DelaiDepasse(BaseException):

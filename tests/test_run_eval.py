@@ -30,9 +30,15 @@ class FauxMoteur:
 
 
 ITEMS = [
-    {"question": "q1 ?", "reference": "r1"},
-    {"question": "question inconnue ?", "reference": SANS_REPONSE},
+    {"question": "q1 ?", "reference": "r1", "categorie": "directe", "utilisateur": "david",
+     "source": "a.md"},
+    {"question": "question inconnue ?", "reference": SANS_REPONSE, "categorie": "sans_reponse",
+     "utilisateur": "david", "source": None},
 ]
+
+
+def _users(items):
+    return run_eval.utilisateurs(items)
 
 
 @pytest.fixture
@@ -74,7 +80,7 @@ def test_langsmith_est_coupe_dans_les_tests():
 
 def test_collect_samples():
     moteur, david = FauxMoteur(), get_user("david")
-    dataset = run_eval.collect_samples(moteur, ITEMS, david)
+    dataset = run_eval.collect_samples(moteur, ITEMS, _users(ITEMS))
     assert moteur.appels == [("q1 ?", david), ("question inconnue ?", david)]
     trouve, absent = dataset.samples
     assert (trouve.user_input, trouve.response, trouve.reference) == (
@@ -92,7 +98,7 @@ def test_run_params(monkeypatch, fournisseur, attendu):
     monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
     monkeypatch.setattr(config, "CHUNK_SIZE", 512)
     monkeypatch.setattr(config, "VECTOR_STORE", "PgVector")
-    p = run_eval.run_params()
+    p = run_eval.run_params(ITEMS)
     assert p["llm_provider"] == fournisseur.lower()
     assert p["llm_model"] == p["judge_model"] == getattr(config, attendu)
     assert (p["chunk_size"], p["chunk_overlap"]) == (512, config.CHUNK_OVERLAP)
@@ -235,10 +241,13 @@ def interdit(*args, **kwargs):
 
 
 def test_main_utilisateur_inconnu(monkeypatch, capsys):
-    monkeypatch.setattr(config, "EVAL_USER", "inconnu")
+    """Avant toute question, et même avant de chercher l'index."""
+    monkeypatch.setattr(
+        "eval.run_eval.lire_questions", lambda: ITEMS + [ITEMS[0] | {"utilisateur": "zoe"}]
+    )
     monkeypatch.setattr("app.vector_stores.get_backend", interdit)
     assert run_eval.main() == 1
-    assert "EVAL_USER" in capsys.readouterr().out
+    assert "questions.json" in capsys.readouterr().out
 
 
 def test_main_sans_index_n_indexe_pas(monkeypatch, capsys):
@@ -252,7 +261,7 @@ def test_main_sans_index_n_indexe_pas(monkeypatch, capsys):
 def pret(monkeypatch, mlflow_temporaire, tmp_path):
     """main() prêt à tourner : seuls l'index, le moteur et le juge sont faux."""
     moteur = FauxMoteur()
-    monkeypatch.setattr(config, "EVAL_USER", "bruno")
+    monkeypatch.setattr(config, "DATABASE_URL", "")
     monkeypatch.setattr("app.vector_stores.get_backend", lambda: FauxBackend(True))
     monkeypatch.setattr("app.rag.RagEngine", lambda: moteur)
     monkeypatch.setattr("eval.run_eval.lire_questions", lambda: ITEMS)
@@ -271,16 +280,19 @@ def test_main_bout_en_bout_sans_juge(monkeypatch, pret, capsys):
     notes = _df(["r1", SANS_REPONSE], ["bon", config.NOT_FOUND], [0.75, 0.0])
     monkeypatch.setattr(run_eval, "evaluer", lambda dataset: notes)
     assert run_eval.main() == 0
-    assert {user.login for _, user in pret.moteur.appels} == {"bruno"}
+    assert {user.login for _, user in pret.moteur.appels} == {"david"}
     assert pd.read_csv(pret.csv)["faithfulness"].tolist() == [0.75, 0.0]
     [run] = _runs(pret.mlflow)
-    assert run.data.params == {k: str(v) for k, v in run_eval.run_params().items()}
-    assert run.data.params["eval_user"] == "bruno"
+    assert run.data.params == {k: str(v) for k, v in run_eval.run_params(ITEMS).items()}
+    assert run.data.params["eval_user"] == "david"
+    assert run.data.params["nb_questions"] == "2"
+    assert run.data.params["repartition"] == "directe 1, sans_reponse 1"
     assert run.data.metrics["faithfulness"] == 0.75
     assert run.data.metrics["refus_corrects"] == 1.0
     assert run.data.metrics["context_recall_missing"] == 0.0
     sortie = capsys.readouterr().out
     assert "faithfulness       0.750" in sortie and run.info.run_id in sortie
+    assert "DATABASE_URL est vide" not in sortie  # aucune question du helpdesk
 
 
 def test_main_juge_en_echec_ne_journalise_rien(monkeypatch, pret, capsys):
@@ -313,26 +325,30 @@ def test_main_mlflow_invalide_echoue_avant_le_calcul(monkeypatch, pret):
 # --- TKT-35 : utilisateur et catégorie de chaque question -------------------------------------
 
 ITEMS_CATEGORIES = [
-    {"question": "q1 ?", "reference": "r1", "categorie": "directe", "utilisateur": "alice"},
-    {"question": "q2 ?", "reference": "r2", "categorie": "lexicale", "utilisateur": "bruno"},
+    {"question": "q1 ?", "reference": "r1", "categorie": "directe", "utilisateur": "alice",
+     "source": "a.md"},
+    {"question": "q2 ?", "reference": "r2", "categorie": "lexicale", "utilisateur": "bruno",
+     "source": "Base helpdesk"},
     {"question": "question inconnue ?", "reference": SANS_REPONSE, "categorie": "interdit",
-     "utilisateur": "chloe"},
+     "utilisateur": "chloe", "source": "b.docx"},
 ]
 
 
 def test_collect_samples_pose_chaque_question_en_tant_que_son_utilisateur():
     moteur = FauxMoteur()
-    run_eval.collect_samples(moteur, ITEMS_CATEGORIES + ITEMS[:1], get_user("david"))
+    items = ITEMS_CATEGORIES + ITEMS[:1]
+    run_eval.collect_samples(moteur, items, _users(items))
     assert [(q, u.login) for q, u in moteur.appels] == [
         ("q1 ?", "alice"), ("q2 ?", "bruno"), ("question inconnue ?", "chloe"), ("q1 ?", "david"),
     ]
 
 
-def test_collect_samples_utilisateur_inconnu():
+def test_utilisateurs_inconnu():
     from app.access import UnknownUserError
 
+    assert list(_users(ITEMS_CATEGORIES)) == ["alice", "bruno", "chloe"]
     with pytest.raises(UnknownUserError):
-        run_eval.collect_samples(FauxMoteur(), [ITEMS[0] | {"utilisateur": "zoe"}], None)
+        _users([ITEMS[0] | {"utilisateur": "zoe"}])
 
 
 def test_moyennes_par_categorie():
@@ -366,7 +382,6 @@ def test_moyennes_par_categorie_juge_en_panne():
 
 def test_repartition():
     assert run_eval.repartition(ITEMS_CATEGORIES) == "directe 1, interdit 1, lexicale 1"
-    assert run_eval.repartition(ITEMS) == "sans catégorie 2"
 
 
 def test_repartition_du_vrai_fichier():
@@ -377,9 +392,10 @@ def test_repartition_du_vrai_fichier():
     )
 
 
-def test_run_params_utilisateurs():
-    assert run_eval.run_params(["chloe", "alice", "alice"])["eval_user"] == "alice, chloe"
-    assert run_eval.run_params()["eval_user"] == config.EVAL_USER
+def test_run_params_jeu_de_questions():
+    p = run_eval.run_params(ITEMS_CATEGORIES)
+    assert p["eval_user"] == "alice, bruno, chloe"
+    assert (p["nb_questions"], p["repartition"]) == (3, "directe 1, interdit 1, lexicale 1")
 
 
 def test_main_avec_categories(monkeypatch, pret, capsys):
@@ -400,6 +416,8 @@ def test_main_avec_categories(monkeypatch, pret, capsys):
     sortie = capsys.readouterr().out
     assert "3 questions : directe 1, interdit 1, lexicale 1" in sortie
     assert "refus_corrects_interdit 1.000" in sortie
+    # Une question du helpdesk, et DATABASE_URL vide : l'index l'a peut-être oublié.
+    assert "ATTENTION : DATABASE_URL est vide" in sortie
 
 
 def test_main_utilisateur_inconnu_dans_le_fichier(monkeypatch, pret, capsys):
@@ -409,4 +427,4 @@ def test_main_utilisateur_inconnu_dans_le_fichier(monkeypatch, pret, capsys):
     monkeypatch.setattr(run_eval, "evaluer", interdit)
     assert run_eval.main() == 1
     assert "questions.json" in capsys.readouterr().out
-    assert _runs(pret.mlflow) == []
+    assert pret.moteur.appels == []  # rien n'est posé au LLM avant de connaître tout le monde

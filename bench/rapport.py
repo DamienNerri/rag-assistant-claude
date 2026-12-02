@@ -141,10 +141,13 @@ def comparer(resultats: dict, precedent: dict | None) -> list[str]:
         lignes.append("Attention : le banc précédent a été interrompu.")
     if precedent.get("rapide") != resultats["rapide"]:
         lignes.append("Attention : mode différent (rapide ou complet).")
-    for cle, libelle in (("embedding_rag", "embedding du RAG"), ("nb_questions", "questions")):
-        if precedent.get(cle) != resultats.get(cle):
-            lignes.append(f"Attention : {libelle} différent(es) "
-                          f"({precedent.get(cle)} puis {resultats.get(cle)}).")
+    # Avant TKT-35, le fichier de questions n'était pas noté : c'était toujours celui du banc.
+    defauts = {"questions": "bench/questions.json"}
+    for cle, libelle in (("embedding_rag", "embedding du RAG"), ("nb_questions", "questions"),
+                         ("questions", "fichier de questions")):
+        avant, apres = precedent.get(cle, defauts.get(cle)), resultats.get(cle, defauts.get(cle))
+        if avant != apres:
+            lignes.append(f"Attention : {libelle} différent(es) ({avant} puis {apres}).")
     if precedent["materiel"].get("ollama") != resultats["materiel"]["ollama"]:
         lignes.append("Attention : version d'Ollama différente.")
     mesures = {

@@ -17,10 +17,12 @@ n'est journalisé si le juge n'a pas noté au moins la moitié des réponses sur
 Ragas ne vérifie pas les verdicts : une note présente peut venir d'un jugement partiel.
 Une réponse refusée à tort perd ses extraits : elle compte aussi comme une faute de recherche.
 
-Chaque question est posée par son « utilisateur » (eval/questions.json), à défaut par
-EVAL_USER ; sa « categorie » (directe, lexicale, paraphrase, sans_reponse, interdit) donne des
-scores par catégorie en plus des scores globaux. Une question « interdit » a sa réponse dans un
-document que son utilisateur ne voit pas : le bon comportement est de refuser.
+Chaque question est posée par son « utilisateur » (eval/questions.json) ; sa « categorie »
+(directe, lexicale, paraphrase, sans_reponse, interdit) donne des scores par catégorie en plus
+des scores globaux. Une question « interdit » a sa réponse dans un document que son utilisateur
+ne voit pas : le bon comportement est de refuser. Un échec n'y prouve pas une fuite : le LLM
+peut aussi répondre à côté, depuis un document public voisin.
+Cinq questions viennent du helpdesk : l'index doit avoir été construit avec DATABASE_URL.
 
 ATTENTION : bruno et david voient le niveau rh (david, tous les niveaux), donc results.csv et
 son artefact MLflow contiennent des extraits rh, voire direction. Ils restent sur le Mac si
@@ -53,17 +55,21 @@ FORMAT_FAITHFULNESS = (
 )
 
 
-def collect_samples(engine, items: list[dict], user):
-    """Pose chaque question au RAG, en tant que son `utilisateur` (sinon `user`), et construit
-    le jeu de données Ragas."""
-    from ragas import EvaluationDataset, SingleTurnSample
-
+def utilisateurs(items: list[dict]) -> dict:
+    """Login → User de chaque utilisateur cité ; UnknownUserError avant toute question."""
     from app.access import get_user
+
+    return {login: get_user(login) for login in sorted({item["utilisateur"] for item in items})}
+
+
+def collect_samples(engine, items: list[dict], users: dict):
+    """Pose chaque question au RAG, en tant que son `utilisateur`, et construit le jeu de
+    données Ragas."""
+    from ragas import EvaluationDataset, SingleTurnSample
 
     echantillons = []
     for item in items:
-        posee_par = get_user(item["utilisateur"]) if "utilisateur" in item else user
-        reponse = engine.ask(item["question"], posee_par)
+        reponse = engine.ask(item["question"], users[item["utilisateur"]])
         echantillons.append(
             SingleTurnSample(
                 user_input=item["question"],
@@ -75,8 +81,8 @@ def collect_samples(engine, items: list[dict], user):
     return EvaluationDataset(samples=echantillons)
 
 
-def run_params(utilisateurs=None) -> dict:
-    """Réglages qui expliquent les scores (journalisés dans MLflow)."""
+def run_params(items: list[dict]) -> dict:
+    """Réglages qui expliquent les scores (journalisés dans MLflow), et le jeu de questions."""
     modele = {
         "ollama": config.OLLAMA_MODEL,
         "bedrock": config.BEDROCK_MODEL_ID,
@@ -93,8 +99,10 @@ def run_params(utilisateurs=None) -> dict:
         "top_k": config.TOP_K,
         "similarity_cutoff": config.SIMILARITY_CUTOFF,
         "vector_store": config.VECTOR_STORE.lower(),
-        # Ceux qui ont posé les questions ; EVAL_USER pour celles qui n'en nomment pas.
-        "eval_user": ", ".join(sorted(set(utilisateurs or [config.EVAL_USER]))),
+        "eval_user": ", ".join(sorted({item["utilisateur"] for item in items})),
+        # Deux runs sur des jeux différents ne se comparent pas.
+        "nb_questions": len(items),
+        "repartition": repartition(items),
     }
 
 
@@ -177,7 +185,7 @@ def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
 
 def repartition(items: list[dict]) -> str:
     """« directe 14, lexicale 7… » : nombre de questions par catégorie."""
-    compte = Counter(item.get("categorie", "sans catégorie") for item in items)
+    compte = Counter(item["categorie"] for item in items)
     return ", ".join(f"{categorie} {n}" for categorie, n in sorted(compte.items()))
 
 
@@ -203,40 +211,41 @@ def journaliser(params: dict, scores: dict, manquantes: dict, csv: Path) -> str:
 
 
 def main() -> int:
-    from app.access import UnknownUserError, get_user
+    from app.access import UnknownUserError
+    from app.loaders import SOURCE_HELPDESK
     from app.rag import RagEngine
     from app.vector_stores import get_backend
 
+    items = lire_questions()
     try:
-        user = get_user(config.EVAL_USER)
+        users = utilisateurs(items)
     except UnknownUserError as erreur:
-        print(f"EVAL_USER : {erreur}")
+        print(f"questions.json : {erreur}")
         return 1
     # Sans index, RagEngine indexerait tous les documents : une mesure ne modifie rien.
     if not get_backend().exists():
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
     ouvrir_mlflow()
-    items = lire_questions()
-    try:
-        dataset = collect_samples(RagEngine(), items, user)
-    except UnknownUserError as erreur:
-        print(f"questions.json : {erreur}")
-        return 1
     print(f"{len(items)} questions : {repartition(items)}")
+    if not config.DATABASE_URL and any(item["source"] == SOURCE_HELPDESK for item in items):
+        print(
+            "ATTENTION : DATABASE_URL est vide. Si l'index a été construit sans le helpdesk, "
+            "ses questions seront refusées à tort."
+        )
+    dataset = collect_samples(RagEngine(), items, users)
     # Collection vide, ou utilisateur sans niveau : tous les scores vaudraient 0.
     if not any(e.retrieved_contexts for e in dataset.samples):
         print(
             f"L'index {config.COLLECTION_NAME!r} n'a donné d'extrait à aucune question : "
-            f"réindexez, vérifiez les niveaux de {user.login} ou baissez SIMILARITY_CUTOFF "
+            "réindexez, vérifiez les niveaux des utilisateurs ou baissez SIMILARITY_CUTOFF "
             "(ou le LLM refuse tout)."
         )
         return 1
     df = evaluer(dataset)
     # Ragas garde l'ordre des questions : on y ajoute qui pose la question, et sa catégorie.
     for colonne in ("utilisateur", "categorie"):
-        if all(colonne in item for item in items):
-            df.insert(0, colonne, [item[colonne] for item in items])
+        df.insert(0, colonne, [item[colonne] for item in items])
     df.to_csv(RESULTATS, index=False)
     scores, manquantes = moyennes(df)
     for nom in METRIQUES:
@@ -249,8 +258,7 @@ def main() -> int:
         return 1
     for nom in sorted(n for n in scores if n not in METRIQUES):
         print(f"{nom:18} {scores[nom]:.3f}")
-    utilisateurs = [item.get("utilisateur", config.EVAL_USER) for item in items]
-    run_id = journaliser(run_params(utilisateurs), scores, manquantes, RESULTATS)
+    run_id = journaliser(run_params(items), scores, manquantes, RESULTATS)
     print(f"Run MLflow {run_id}, détail dans {RESULTATS}")
     return 0
 

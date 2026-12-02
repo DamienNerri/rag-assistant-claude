@@ -279,12 +279,14 @@ def test_main_lit_l_index_en_tant_que_david(index, embed, memory_backend, monkey
         calibrer_seuil,
         "lire_questions",
         lambda: [
-            {"question": "La direction ?", "reference": "x"},
-            {"question": "proche", "reference": SANS_REPONSE},
+            _question(question="La direction ?", reference="x"),
+            _question(question="proche", categorie="sans_reponse", source=None, section=None,
+                      reference=SANS_REPONSE, mots_cles=[]),
         ],
     )
     assert main() == 0
     sortie = capsys.readouterr().out
+    assert "DATABASE_URL est vide" not in sortie  # aucune question du helpdesk
     # Seul david voit le niveau direction : bruno n'aurait que pub.txt.
     assert "La direction ?  [dir.txt]" in sortie
     assert "SIMILARITY_CUTOFF=" in sortie
@@ -320,3 +322,60 @@ def test_main_refuse_une_seule_question_sans_extrait(
     assert main() == 1
     sortie = capsys.readouterr().out
     assert "niveaux de david" in sortie and "SIMILARITY_CUTOFF" not in sortie
+
+
+@pytest.mark.parametrize(("database_url", "avertit"), [("", True), ("sqlite:///h.db", False)])
+def test_main_previent_si_le_helpdesk_manque(
+    index, embed, memory_backend, monkeypatch, capsys, database_url, avertit
+):
+    monkeypatch.setattr(vector_stores, "get_backend", lambda: memory_backend)
+    monkeypatch.setattr(ingest, "get_embed_model", lambda: embed)
+    monkeypatch.setattr(config, "DATABASE_URL", database_url)
+    monkeypatch.setattr(calibrer_seuil, "lire_questions", lambda: [
+        _question(question="proche", source="Base helpdesk", section="ticket 101"),
+        _question(question="autre", categorie="sans_reponse", source=None, section=None,
+                  reference=SANS_REPONSE, mots_cles=[]),
+    ])
+    assert main() == 0
+    assert ("ATTENTION : DATABASE_URL est vide" in capsys.readouterr().out) == avertit
+
+
+# Les 15 questions d'avant TKT-35 : mêmes références, pour comparer les scores avec TKT-26.
+ANCIENNES = [
+    ("Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
+     "Jusqu'à 3 jours de télétravail par semaine, après validation du manager."),
+    ("Quel jour la présence au bureau est-elle obligatoire ?",
+     "Le mardi est un jour de présence obligatoire au bureau."),
+    ("Quel est le montant de l'indemnité de télétravail ?",
+     "30 euros par mois, versés avec le salaire."),
+    ("Combien de jours de congés payés et de RTT a un salarié ?",
+     "25 jours de congés payés et 10 jours de RTT par an."),
+    ("Avec quel délai faut-il poser ses congés ?",
+     "Au moins 15 jours à l'avance, dans l'outil RH."),
+    ("Quel est le plafond pour un repas d'affaires ?",
+     "25 euros par personne."),
+    ("Avant quelle date faut-il déclarer ses notes de frais ?",
+     "Avant le 5 du mois suivant la dépense, dans l'outil Expensia."),
+    ("Dans quel cas peut-on voyager en première classe en train ?",
+     "Pour les trajets de plus de 4 heures ; sinon c'est en seconde classe."),
+    ("Quel numéro appeler pour une urgence informatique ?",
+     "La hotline interne au poste 4242, disponible de 8h à 19h."),
+    ("Combien de caractères doit faire un mot de passe ?",
+     "Au moins 12 caractères, dont une majuscule, un chiffre et un caractère spécial."),
+    ("Quand les locaux sont-ils fermés en fin d'année ?",
+     "Du 24 décembre au 1er janvier inclus ; réouverture le 2 janvier à 8h30."),
+    ("À quel poste joindre le service paie ?",
+     "Au poste 4244 (responsable : Léa Fontaine), de 9h à 12h."),
+    ("Quel est le plafond pour une nuit d'hôtel à Paris ?",
+     "150 euros par nuit, petit-déjeuner inclus."),
+    ("Quelle est la durée de la période d'essai d'un cadre ?",
+     "4 mois pour les cadres (2 mois pour les non-cadres)."),
+    ("Quelle est la politique de Nordelia sur les voitures de fonction ?",
+     "Le document ne contient pas cette information."),
+]
+
+
+def test_les_anciennes_questions_restent():
+    references = {q["question"]: q["reference"] for q in lire_questions()}
+    for question, reference in ANCIENNES:
+        assert references.get(question) == reference, question

@@ -184,6 +184,9 @@ def load_xlsx(path: Path) -> list[Document]:
     return documents
 
 
+# Source des extraits du helpdesk (aussi citée par eval/questions.json)
+SOURCE_HELPDESK = "Base helpdesk"
+
 # Jamais de SELECT * ni de colonne demandeur : donnée personnelle, elle ne doit même pas
 # être lue. Seuls les tickets résolus ont une solution à proposer.
 HELPDESK_QUERY = """
@@ -205,7 +208,7 @@ def load_sql(url: str | None = None) -> list[Document]:
         make_document(
             f"Problème : {ticket.probleme}\nSolution : {ticket.solution}",
             ("helpdesk", ticket.id),
-            source="Base helpdesk",
+            source=SOURCE_HELPDESK,
             ticket=ticket.id,
             niveau=niveau_sql(),
         )

@@ -151,8 +151,6 @@ SYSTEM_PROMPT = (
 )
 
 # --- Évaluation (eval/) ------------------------------------------------------
-# david voit tous les niveaux : on mesure la qualité du RAG, pas les droits
-EVAL_USER = _str("EVAL_USER", "david")
 # Délai maximal d'une métrique sur une question, en secondes : le juge local est lent
 EVAL_TIMEOUT = _int("EVAL_TIMEOUT", 3600)
 MLFLOW_TRACKING_URI = _str("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")

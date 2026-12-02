@@ -173,6 +173,7 @@ def rapport(mesures: list[Mesure]) -> str:
 def main() -> int:
     from app.access import get_user
     from app.ingest import build_index
+    from app.loaders import SOURCE_HELPDESK
     from app.vector_stores import get_backend
 
     backend = get_backend()
@@ -181,7 +182,13 @@ def main() -> int:
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
     index = build_index(backend=backend)
-    mesures = mesurer(index, lire_questions(), get_user(UTILISATEUR))
+    questions = lire_questions()
+    if not config.DATABASE_URL and any(q["source"] == SOURCE_HELPDESK for q in questions):
+        print(
+            "ATTENTION : DATABASE_URL est vide. Si l'index a été construit sans le helpdesk, "
+            "ses questions auront un score trop bas."
+        )
+    mesures = mesurer(index, questions, get_user(UTILISATEUR))
     if any(m.source == AUCUN for m in mesures):
         # Collection vide : tous les scores vaudraient 0, et le seuil proposé aussi.
         print(

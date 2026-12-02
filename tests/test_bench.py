@@ -818,3 +818,85 @@ def test_lancer_lit_le_fichier_donne(banc, tmp_path, monkeypatch):
     assert [q["question"] for q in vues["q"]] == ["Capitale ?"]
     assert resultats["nb_questions"] == 1
     assert [i["question"] for i in resultats["questions_ignorees"]] == ["Interdite ?"]
+
+
+# Texte entier du scan, lu par Tesseract sur le Mac (TKT-35) ; NOTE_OCR n'en garde qu'une partie.
+NOTE_COMPLETE = (
+    "NORDELIA — Note de service n° 2026-14\n\nObjet : fermeture des locaux en fin d'année\n"
+    "Les locaux de Nordelia seront fermés du 24 décembre\nau 1er janvier inclus. Les salariés "
+    "devront poser\n\ndes congés ou des RTT sur cette période.\n\nPendant la fermeture, une "
+    "astreinte informatique\n\nest assurée au poste 4250, de 9h à 17h.\n\nLa réouverture aura "
+    "lieu le 2 janvier à 8h30.\n\nLa Direction"
+)
+
+
+@pytest.mark.needs_ocr
+def test_note_complete_est_le_vrai_texte_du_scan():
+    from pathlib import Path
+
+    from app.loaders import load_pdf
+
+    [page] = load_pdf(Path(config.DOCUMENTS_DIR) / "note_service_scannee.pdf")
+    assert " ".join(NOTE_COMPLETE.split()) in " ".join(page.text.split())
+
+
+def test_mots_cles_presents_dans_la_source():
+    """Chaque mot-clé attendu (une variante au moins) est dans le texte de la source : un
+    mot-clé absent des documents rendrait la question impossible à réussir au banc."""
+    import sqlite3
+    from pathlib import Path
+
+    from app.loaders import load_docx, load_pdf, load_text, load_xlsx
+
+    dossier = Path(config.DOCUMENTS_DIR)
+    textes = {
+        "exemple_guide_interne.md": load_text(dossier / "exemple_guide_interne.md"),
+        "charte_informatique.pdf": load_pdf(dossier / "charte_informatique.pdf"),
+        "procedure_arrivee.docx": load_docx(dossier / "procedure_arrivee.docx"),
+        "annuaire_et_baremes.xlsx": load_xlsx(dossier / "annuaire_et_baremes.xlsx"),
+    }
+    textes = {nom: " ".join(d.text for d in docs) for nom, docs in textes.items()}
+    textes["note_service_scannee.pdf"] = NOTE_COMPLETE
+    base = sqlite3.connect(":memory:")
+    base.executescript((run.RACINE.parent / "data/helpdesk.sql").read_text(encoding="utf-8"))
+    for numero, probleme, solution in base.execute("SELECT id, probleme, solution FROM tickets"):
+        textes[f"ticket {numero}"] = f"{probleme} {solution}"
+    for q in json.loads(EVAL_QUESTIONS.read_text(encoding="utf-8")):
+        if not q["mots_cles"]:
+            continue
+        texte = textes[q["section"] if q["source"] == "Base helpdesk" else q["source"]]
+        for mot in q["mots_cles"]:
+            assert scores.contient(texte, mot), (q["question"], mot)
+
+
+def test_rapide_prend_une_question_par_categorie(banc, tmp_path, monkeypatch):
+    vues = {}
+    monkeypatch.setattr(
+        run, "_mesurer_tout",
+        lambda args, client, embeds, llms, questions, resultats: vues.update(q=questions),
+    )
+    args = run.arguments(["--rapide", "--questions", str(EVAL_QUESTIONS)])
+    resultats = run.lancer(args, faux_client(api_complete))
+    categories = [q["categorie"] for q in vues["q"]]
+    assert categories == ["directe", "lexicale", "paraphrase", "directe", "sans_reponse"]
+    assert resultats["questions"] == EVAL_QUESTIONS.as_posix()
+    # Sans --questions : le fichier du banc, noté sous un nom stable.
+    assert run.lancer(run.arguments(["--rapide"]), faux_client(api_complete))["questions"] == (
+        "bench/questions.json"
+    )
+
+
+def test_une_par_categorie_sans_categorie_garde_l_ordre():
+    questions = [{"question": str(i)} for i in range(3)]
+    assert run._une_par_categorie(questions) == [questions[0], questions[1], questions[2]]
+
+
+def test_comparaison_signale_un_autre_fichier_de_questions():
+    ancien = resultats_factices()  # banc d'avant TKT-35 : pas de clé « questions »
+    meme = {**resultats_factices(), "questions": "bench/questions.json"}
+    assert "fichier de questions" not in "\n".join(rapport.comparer(meme, ancien))
+    autre = {**resultats_factices(), "questions": "eval/questions.json"}
+    texte = "\n".join(rapport.comparer(autre, ancien))
+    assert "fichier de questions différent(es) (bench/questions.json puis eval/questions.json)" in (
+        texte
+    )

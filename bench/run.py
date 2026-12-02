@@ -22,6 +22,8 @@ JOURNAL = RACINE.parent / "docs" / "journal"
 # --rapide : une seule mesure de vitesse et les premières questions seulement.
 ESSAIS, ESSAIS_RAPIDE = 3, 1
 QUESTIONS_RAPIDE = 4
+# Fichier de questions noté dans les résultats quand --questions n'est pas donné
+QUESTIONS_DEFAUT = "bench/questions.json"
 
 
 def arguments(argv=None) -> argparse.Namespace:
@@ -212,13 +214,15 @@ def lancer(args, client) -> dict:
     for ignoree in ignorees:
         print(f"Question ignorée : {ignoree['question']} ({ignoree['raison']})")
     if args.rapide:
-        avec = [q for q in questions if q["source"] is not None][:QUESTIONS_RAPIDE]
-        questions = avec + [q for q in questions if q["source"] is None][:1]
+        avec = _une_par_categorie([q for q in questions if q["source"] is not None])
+        questions = avec[:QUESTIONS_RAPIDE] + [q for q in questions if q["source"] is None][:1]
 
     resultats = {
         "date": f"{datetime.now():%Y-%m-%d}",
         "embedding_rag": None,
         "nb_questions": len(questions),
+        "questions": QUESTIONS_DEFAUT if args.questions == RACINE / "questions.json"
+        else args.questions.as_posix(),
         "horodatage": datetime.now().isoformat(timespec="seconds"),
         "rapide": args.rapide,
         "materiel": materiel.dict(),
@@ -234,6 +238,17 @@ def lancer(args, client) -> dict:
         _noter_non_mesures(embeds, llms, resultats)
         print("\nInterrompu : les mesures déjà faites sont écrites.")
     return resultats
+
+
+def _une_par_categorie(questions: list[dict]) -> list[dict]:
+    """La première question de chaque catégorie d'abord, puis les autres, dans l'ordre :
+    en --rapide, eval/questions.json mesure ainsi aussi une lexicale et une paraphrase."""
+    vues, premieres, suite = set(), [], []
+    for question in questions:
+        categorie = question.get("categorie")
+        (suite if categorie in vues else premieres).append(question)
+        vues.add(categorie)
+    return premieres + suite
 
 
 def _noter_non_mesures(embeds, llms, resultats) -> None:
