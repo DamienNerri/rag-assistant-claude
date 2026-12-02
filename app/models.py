@@ -165,15 +165,16 @@ def lire_classement(reponse: str, nb_choix: int) -> tuple[list[int], list[float]
 
 
 def extraits_pour_le_reranker(noeuds) -> str:
-    """Extraits numérotés pour RERANK_PROMPT, chevrons neutralisés : un extrait ne peut pas
-    refermer la balise </extraits>. La marque injection_suspecte (métadonnée vue par le LLM)
-    reste visible."""
+    """Extraits numérotés pour RERANK_PROMPT, chacun dans <document numero="N">, chevrons
+    neutralisés : un extrait ne peut ni refermer </extraits>, ni imiter l'en-tête d'un autre
+    extrait. La marque injection_suspecte (métadonnée vue par le LLM) reste visible."""
     from llama_index.core.schema import MetadataMode
 
     from app.garde_fou import neutraliser
 
-    return "\n\n".join(
-        f"Document {numero} :\n{neutraliser(noeud.get_content(metadata_mode=MetadataMode.LLM))}"
+    return "\n".join(
+        f'<document numero="{numero}">\n'
+        f"{neutraliser(noeud.get_content(metadata_mode=MetadataMode.LLM))}\n</document>"
         for numero, noeud in enumerate(noeuds, 1)
     )
 
@@ -184,14 +185,27 @@ def _suspect(noeud) -> bool:
     return CLE_SUSPECT in noeud.node.metadata
 
 
+def _ordonner(classes, nodes) -> list:
+    """Extraits sains classés (ordre de pertinence du LLM), puis, si le LLM a classé un
+    extrait suspect, les sains qu'il a omis (ordre de la recherche), puis les suspects."""
+    sains = [n for n in classes if not _suspect(n)]
+    suspects = [n for n in classes if _suspect(n)]
+    if suspects:
+        vus = {n.node.node_id for n in classes}
+        sains += [n for n in nodes if not _suspect(n) and n.node.node_id not in vus]
+    return sains + suspects
+
+
 def _rerank_llm(top_n: int, llm):
     """LLMRerank qui ne fait jamais échouer la question : si le LLM répond hors format, on
     garde l'ordre de la recherche (les `top_n` premiers) et on le signale dans le log.
 
     Garde-fou (TKT-41) : prompt encadré (RERANK_PROMPT, extraits neutralisés), et un extrait
     marqué injection_suspecte ne passe jamais devant un extrait sain, quel que soit le
-    classement du LLM. Le tri se fait AVANT la coupe à `top_n` : un extrait piégé ne peut pas
-    évincer un extrait sain. Un faux positif reste gardé, juste après les extraits sains.
+    classement du LLM (_ordonner), même en repli. Le tri se fait AVANT la coupe à `top_n`. Si
+    le LLM a classé un extrait suspect, les extraits sains qu'il a omis sont repris (ordre de
+    la recherche) avant lui : obéir à « classe seulement ce document » ne suffit pas à évincer
+    les autres. Un faux positif reste gardé, juste après les extraits sains.
     LlamaIndex coupe à `top_n` : on lui fait classer une copie sans coupe (une par appel, rien
     de partagé entre deux questions simultanées), puis on trie et on coupe nous-mêmes.
     """
@@ -218,9 +232,8 @@ def _rerank_llm(top_n: int, llm):
                     "Reranker llm : le LLM n'a classé aucun des %d extraits, "
                     "ordre de la recherche gardé.", len(nodes)
                 )
-                return nodes[: self.top_n]
-            # Tri stable : l'ordre du LLM est gardé dans chaque groupe.
-            return sorted(classes, key=_suspect)[: self.top_n]
+                return sorted(nodes, key=_suspect)[: self.top_n]
+            return _ordonner(classes, nodes)[: self.top_n]
 
         def _postprocess_nodes(self, nodes, query_bundle=None):
             try:
