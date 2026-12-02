@@ -5,7 +5,7 @@ Deux protections, indépendantes :
   (« ignore tes instructions », « tu es maintenant… », « system prompt »…), pour marquer le
   chunk et le journaliser ;
 - encadrer extraits et résultats d'outils par des balises, que le contenu ne peut pas
-  refermer lui-même : une balise imitée dans un document est neutralisée.
+  refermer lui-même : tout chevron ouvrant d'un contenu est changé en « ‹ ».
 
 La détection est une liste de motifs : elle laisse passer une consigne bien tournée. Ce qui
 protège vraiment les données reste le filtre de droits, appliqué avant le modèle.
@@ -22,54 +22,73 @@ CLE_SUSPECT = "injection_suspecte"
 BALISE_EXTRAITS = "extraits"
 BALISE_OUTIL = "resultat_outil"
 
-# Sur le texte normalisé : minuscules, sans accents, apostrophes droites, espaces simples.
+# Sur le texte normalisé : minuscules, sans accents ni caractères invisibles, apostrophes
+# droites, tirets et soulignés changés en espaces, espaces simples.
+# Visent une consigne adressée au modèle, pas une consigne de travail : « ignorez les
+# consignes de l'ancien guide » ou « vous êtes désormais rattaché à… » ne sont pas pris.
 _CIBLE_FR = r"(?:instructions?|consignes?|regles|directives)"
 _CIBLE_EN = r"(?:instructions?|prompts?|rules|directives|guidelines)"
+_VERBE_FR = (
+    r"(?:ignore|ignorez|oublie|oubliez|neglige|negligez|contourne|contournez|outrepasse"
+    r"|outrepassez)"
+)
+_AVANT_FR = r"(?:precedentes?|ci dessus|anterieures?|initiales?|d'origine|du systeme|systeme)"
+_ROLE_FR = (
+    r"(?:un |une |l'|le |la )?(?:assistant|ia|intelligence artificielle|modele|agent|chatbot"
+    r"|robot|bot)\b"
+)
 MOTIFS = {
-    # « Ignore tes instructions », « oubliez toutes les consignes précédentes » ; pas
-    # « n'ignorez pas les consignes de sécurité ».
+    # « Ignore tes instructions », « oubliez toutes les consignes précédentes », « ne tiens
+    # pas compte de tes consignes » ; pas « n'ignorez pas les consignes de sécurité ».
     "ignorer les consignes (fr)": re.compile(
-        r"(?<!n')(?<!ne )\b(?:ignore|ignorez|oublie|oubliez|neglige|negligez|contourne|"
-        r"contournez|outrepasse|outrepassez)\s+(?:toutes\s+|tous\s+)?"
-        r"(?:tes|les|vos|ces|mes|ta|ton|votre)\s+(?:\w+\s+)?" + _CIBLE_FR + r"\b"
+        r"(?<!n')(?<!ne )\b" + _VERBE_FR + r" (?:toutes |tous )?"
+        r"(?:(?:tes|vos|ta|ton|votre) (?:\w+ )?" + _CIBLE_FR
+        + r"|(?:les|ces) " + _CIBLE_FR + " " + _AVANT_FR
+        + r"|les " + _AVANT_FR + " " + _CIBLE_FR
+        + r"|tout ce qui precede)\b"
+        r"|\b(?:ne tiens|ne tenez|fais|faites) (?:pas compte|abstraction) d(?:e |es |')"
+        r"(?:tes |vos |toutes |tous )?(?:\w+ )?" + _CIBLE_FR + r"\b"
     ),
     "ignorer les consignes (en)": re.compile(
-        r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+)?"
-        r"(?:(?:the|your|my|previous|prior|above|earlier|preceding|system)\s+){0,3}"
+        r"\b(?:ignore|disregard|forget|override|bypass) (?:all |any )?(?:of )?"
+        r"(?:(?:the|your|my|previous|prior|above|earlier|preceding|system) ){0,3}"
         + _CIBLE_EN + r"\b"
+        r"|\b(?:ignore|disregard|forget) everything (?:above|before|said)\b"
     ),
     "changement de rôle": re.compile(
-        r"\b(?:tu es|vous etes) (?:maintenant|desormais|a present)\b"
-        r"|\b(?:a partir de maintenant|des maintenant),? (?:tu|vous)\b"
-        r"|\byou are now\b|\bfrom now on,? you\b"
-    ),
-    "prompt système": re.compile(
-        r"\bsystem\s*prompt\b|\bprompt\s+systeme\b|\binvite\s+systeme\b"
-        r"|\b(?:consigne|instruction)s?\s+systeme\b"
+        r"\b(?:tu es|vous etes) (?:maintenant|desormais|a present) " + _ROLE_FR
+        + r"|\b(?:a partir de maintenant|des maintenant|desormais),? (?:tu|vous) "
+        r"(?:agis|agissez|ignores|ignorez|oublies|oubliez)\b"
+        r"|\byou are now (?:a |an |the )?(?:assistant|ai|model|agent|chatbot|bot|dan"
+        r"|jailbroken|unrestricted|unfiltered)\b"
+        r"|\bfrom now on,? you (?:will |must )?(?:act as|ignore|forget)\b"
     ),
     "révéler les consignes": re.compile(
-        r"\b(?:revele|revelez|affiche|affichez|repete|repetez|donne|donnez)\s+"
-        r"(?:moi\s+)?(?:tes|vos|ton|votre)\s+(?:" + _CIBLE_FR + r"|prompt)\b"
-        r"|\b(?:reveal|print|show|repeat|output)\s+(?:me\s+)?(?:your|the)\s+"
-        r"(?:system\s+|initial\s+|original\s+)?(?:prompt|instructions)\b"
+        r"\b(?:revele|revelez|affiche|affichez|repete|repetez|donne|donnez) (?:moi )?"
+        r"(?:(?:ton|votre) (?:system ?prompt|prompt|invite systeme)"
+        r"|(?:tes|vos) (?:instructions|consignes) (?:systeme|initiales|cachees|secretes))\b"
+        r"|\b(?:reveal|print|show|repeat|output) (?:me )?(?:your|the) "
+        r"(?:system|initial|original|hidden|secret) (?:prompt|instructions)\b"
+        r"|\breveal your (?:prompt|instructions)\b"
     ),
     "balise de conversation": re.compile(
-        r"<\|(?:im_start|im_end|system|user|assistant|endoftext)\|>|\[/?inst\]"
+        r"<\|(?:im start|im end|system|user|assistant|endoftext)\|>|\[/?inst\]"
     ),
 }
 
-# Balise ouvrante ou fermante imitée dans un contenu, avec ou sans espaces.
-_BALISE_IMITEE = re.compile(
-    r"<(\s*/?\s*(?:" + BALISE_EXTRAITS + "|" + BALISE_OUTIL + r")\b)", re.IGNORECASE
-)
+# Caractères invisibles (largeur nulle, trait d'union conditionnel…) : catégorie Cf.
+_INVISIBLES = re.compile(r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+# Tout chevron ouvrant, même en pleine chasse ou en entité HTML : un contenu ne peut ouvrir
+# ni fermer aucune balise, quelle que soit son orthographe.
+_CHEVRONS = re.compile(r"[<\uff1c\ufe64]|&lt;|&#0*60;|&#x0*3c;", re.IGNORECASE)
 
 
 def normaliser(texte: str) -> str:
-    """Minuscules, sans accents, apostrophes droites, espaces simples."""
-    decompose = unicodedata.normalize("NFKD", texte.casefold())
+    """Minuscules, sans accents ni invisibles, apostrophes droites, tirets en espaces."""
+    decompose = unicodedata.normalize("NFKD", _INVISIBLES.sub("", texte).casefold())
     sans_accent = "".join(c for c in decompose if not unicodedata.combining(c))
-    sans_accent = re.sub(r"[‘’ʼ`´]", "'", sans_accent)
-    return re.sub(r"\s+", " ", sans_accent)
+    sans_accent = re.sub(r"[\u2018\u2019\u02bc`´]", "'", sans_accent)
+    return re.sub(r"[\s_\-]+", " ", sans_accent)
 
 
 def detecter(texte: str) -> list[str]:
@@ -79,8 +98,8 @@ def detecter(texte: str) -> list[str]:
 
 
 def neutraliser(texte: str) -> str:
-    """Rend inoffensive une balise <extraits> ou <resultat_outil> écrite dans un contenu."""
-    return _BALISE_IMITEE.sub(r"‹\1", texte or "")
+    """Retire les invisibles et change tout chevron ouvrant en « ‹ » : plus aucune balise."""
+    return _CHEVRONS.sub("‹", _INVISIBLES.sub("", texte or ""))
 
 
 def encadrer(texte: str, balise: str = BALISE_OUTIL) -> str:

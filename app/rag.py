@@ -20,8 +20,9 @@ from app.models import get_embed_model, get_llm
 
 # Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
 # garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
-# Les extraits sont des données : entre deux balises, après les consignes. Une balise imitée
-# dans un document est neutralisée, pour qu'il ne puisse pas refermer le cadre lui-même.
+# Les extraits sont des données : entre deux balises, après les consignes. Tout chevron d'un
+# document est neutralisé, pour qu'il ne puisse pas refermer le cadre lui-même. La réponse
+# provisoire aussi : elle vient d'extraits.
 _OUVRE, _FERME = f"<{BALISE_EXTRAITS}>", f"</{BALISE_EXTRAITS}>"
 
 
@@ -42,7 +43,9 @@ REFINE_PROMPT = PromptTemplate(
     + "\n\nRéponse provisoire : {existing_answer}\n\nAutres extraits :\n"
     f"{_OUVRE}\n{{context_msg}}\n{_FERME}\n"
     "Question : {query_str}\nRéponse complétée : ",
-    function_mappings={"context_msg": _neutre("context_msg")},
+    function_mappings={
+        "context_msg": _neutre("context_msg"), "existing_answer": _neutre("existing_answer")
+    },
 )
 # Ce que le LLM peut mettre autour de NOT_FOUND (guillemets, gras, espaces insécables).
 HABILLAGE = " \t\n\u00a0\u202f«»“”\"'*."
