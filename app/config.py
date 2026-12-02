@@ -100,10 +100,17 @@ AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
 AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1, maximum=3650)
 
 
-# Coût estimé d'une question, en € par million de tokens (entrée, sortie), par fournisseur :
+# Coût estimé d'une question, en DEVISE par million de tokens (entrée, sortie), par fournisseur :
 # le prix du modèle configuré, appliqué à tout l'historique au moment des stats. Ollama tourne
-# sur le Mac : 0. Défauts : tarifs publics EN DOLLARS de gpt-4o-mini et pixtral-large, repris
-# tels quels ; à convertir et à ajuster dans le .env.
+# sur le Mac : 0. Défauts : tarifs publics en dollars de gpt-4o-mini et pixtral-large, d'où
+# DEVISE=USD ; pour des prix en euros, changer les PRIX_* ET la DEVISE (EUR) ensemble.
+# Devise affichée avec le coût (stats et agent Audit) : 1 à 5 caractères imprimables (« USD »,
+# « EUR », « € ») ; vide = USD. Le coût n'est jamais converti : DEVISE doit être celle des
+# PRIX_*. Éviter « $ » : Docker Compose interpole $NOM dans env_file (et python-dotenv ${NOM}) ;
+# si besoin, l'écrire entre apostrophes : DEVISE='$'.
+DEVISE = _str("DEVISE", "USD")
+if not (len(DEVISE) <= 5 and DEVISE.isprintable()):
+    raise ValueError(f"DEVISE doit faire 1 à 5 caractères imprimables, reçu {DEVISE[:20]!r}")
 PRIX = {
     "ollama": (_float("PRIX_ENTREE_OLLAMA", 0, 0), _float("PRIX_SORTIE_OLLAMA", 0, 0)),
     "openai": (_float("PRIX_ENTREE_OPENAI", 0.15, 0), _float("PRIX_SORTIE_OPENAI", 0.60, 0)),

@@ -318,7 +318,10 @@ def base_ancienne(chemin):
     connexion.close()
 
 
-def test_base_ancienne_migree_sans_perte(tmp_path):
+def test_base_ancienne_migree_sans_perte(tmp_path, monkeypatch):
+    # Indépendant d'un .env local
+    monkeypatch.setattr(config, "DEVISE", "USD")
+    monkeypatch.setattr(config, "PRIX", {"ollama": (0, 0)})
     chemin = tmp_path / "ancienne.db"
     base_ancienne(chemin)
     journal = AuditLog(f"sqlite:///{chemin}")
@@ -332,7 +335,7 @@ def test_base_ancienne_migree_sans_perte(tmp_path):
     assert (neuve.tokens_entree, neuve.fournisseur) == (10, "ollama")
     assert journal.stats().splitlines()[-1] == (
         "Par fournisseur : ollama (m) : 1 question(s), 10 tokens en entrée, 2 en sortie, "
-        "coût estimé 0.0000 € ; inconnu : 1 question(s), tokens inconnus"
+        "coût estimé 0.0000 USD ; inconnu : 1 question(s), tokens inconnus"
     )
     journal.engine.dispose()
     # Rouvrir une base déjà migrée ne change rien.
@@ -373,6 +376,7 @@ def test_latence_p50_p95(journal, durees, p50, p95):
 
 def test_cout_par_fournisseur(journal, monkeypatch):
     monkeypatch.setattr(config, "PRIX", {"ollama": (0, 0), "openai": (0.15, 0.60)})
+    monkeypatch.setattr(config, "DEVISE", "USD")
     enregistrer(journal, tokens_entree=5_000_000, tokens_sortie=1_000_000, fournisseur="ollama",
                 modele="qwen3.5:9b")
     enregistrer(journal, tokens_entree=1_000_000, tokens_sortie=250_000, fournisseur="openai",
@@ -385,13 +389,26 @@ def test_cout_par_fournisseur(journal, monkeypatch):
         "Par fournisseur : mystere (x) : 1 question(s), 3 tokens en entrée, 4 en sortie, "
         "coût inconnu ; "
         "ollama (qwen3.5:9b) : 1 question(s), 5000000 tokens en entrée, 1000000 en sortie, "
-        "coût estimé 0.0000 € ; "
+        "coût estimé 0.0000 USD ; "
         "openai (gpt-4o, gpt-4o-mini) : 3 question(s), 2000000 tokens en entrée, 500000 en "
-        "sortie (sur 2 question(s)), coût estimé 0.6000 €"
+        "sortie (sur 2 question(s)), coût estimé 0.6000 USD"
     )
 
 
-def test_cout():
+@pytest.mark.parametrize("devise", ["EUR", "€", "USD"])
+def test_cout_affiche_la_devise_reglee(journal, monkeypatch, devise):
+    monkeypatch.setattr(config, "DEVISE", devise)
+    monkeypatch.setattr(config, "PRIX", {"openai": (0.15, 0.60)})
+    enregistrer(journal, tokens_entree=1_000_000, tokens_sortie=1_000_000, fournisseur="openai",
+                modele="gpt-4o-mini")
+    ligne = journal.stats().splitlines()[-1]
+    assert ligne.endswith(f"coût estimé 0.7500 {devise}")
+    assert ("€" in ligne) == (devise == "€")
+    assert "$" not in ligne
+
+
+def test_cout(monkeypatch):
+    monkeypatch.setattr(config, "PRIX", {"ollama": (0, 0), "openai": (0.15, 0.60)})
     assert audit.cout("ollama", 10**9, 10**9) == 0
     assert audit.cout("openai", 1_000_000, 1_000_000) == pytest.approx(
         sum(config.PRIX["openai"])

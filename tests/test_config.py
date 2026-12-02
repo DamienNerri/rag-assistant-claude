@@ -2,6 +2,7 @@ import importlib
 import re
 from pathlib import Path
 
+import dotenv
 import pytest
 
 from app import config
@@ -121,6 +122,47 @@ def test_prix_nul_ou_par_defaut(monkeypatch):
     assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0
     monkeypatch.delenv("PRIX_ENTREE_OPENAI")
     assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0.15
+
+
+@pytest.mark.parametrize(
+    ("valeur", "attendu"), [("€", "€"), (" EUR ", "EUR"), ("", "USD")]
+)
+def test_devise(monkeypatch, valeur, attendu):
+    """TKT-46 : devise affichée avec le coût ; vide = défaut « USD » (celle des prix par défaut)."""
+    monkeypatch.setenv("DEVISE", valeur)
+    try:
+        importlib.reload(config)
+        assert config.DEVISE == attendu
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_devise_par_defaut_celle_des_prix(monkeypatch):
+    """TKT-46 : sans .env ni variable, les prix par défaut sont des tarifs en dollars, et la
+    devise affichée aussi."""
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: None)
+    for nom in ("DEVISE", "PRIX_ENTREE_OPENAI", "PRIX_SORTIE_OPENAI"):
+        monkeypatch.delenv(nom, raising=False)
+    try:
+        importlib.reload(config)
+        assert config.DEVISE == "USD"
+        assert config.PRIX["openai"] == (0.15, 0.60)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+@pytest.mark.parametrize("valeur", ["dollars", "€\n$", "\x1b[31m"])
+def test_devise_invalide_refusee(monkeypatch, valeur):
+    """Trop longue ou non imprimable : elle partirait telle quelle dans la réponse de l'agent."""
+    monkeypatch.setenv("DEVISE", valeur)
+    try:
+        with pytest.raises(ValueError, match="DEVISE"):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
 
 
 @pytest.mark.parametrize("valeur", ["0", "-5", "3651", "six mois"])
