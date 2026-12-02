@@ -189,7 +189,8 @@ class RagEngine:
         # remplace par « Empty Response » : message exact, sans sources.
         if texte.strip(HABILLAGE) in (config.NOT_FOUND.rstrip("."), "", "Empty Response"):
             return Answer(config.NOT_FOUND)
-        # Une ligne par source, avec son meilleur score (extraits triés par score).
+        # Une ligne par source, avec le score de son premier extrait (ordre du reranker, ou
+        # de la recherche). Un extrait repris par le reranker llm n'a pas de score (TKT-41).
         sources = {}
         for n in noeuds:
             sources.setdefault(format_source(n.node.metadata), n)
