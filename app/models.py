@@ -164,12 +164,45 @@ def lire_classement(reponse: str, nb_choix: int) -> tuple[list[int], list[float]
     return numeros, pertinences
 
 
+def extraits_pour_le_reranker(noeuds) -> str:
+    """Extraits numérotés pour RERANK_PROMPT, chevrons neutralisés : un extrait ne peut pas
+    refermer la balise </extraits>. La marque injection_suspecte (métadonnée vue par le LLM)
+    reste visible."""
+    from llama_index.core.schema import MetadataMode
+
+    from app.garde_fou import neutraliser
+
+    return "\n\n".join(
+        f"Document {numero} :\n{neutraliser(noeud.get_content(metadata_mode=MetadataMode.LLM))}"
+        for numero, noeud in enumerate(noeuds, 1)
+    )
+
+
+def _suspect(noeud) -> bool:
+    from app.garde_fou import CLE_SUSPECT
+
+    return CLE_SUSPECT in noeud.node.metadata
+
+
 def _rerank_llm(top_n: int, llm):
     """LLMRerank qui ne fait jamais échouer la question : si le LLM répond hors format, on
-    garde l'ordre de la recherche (les `top_n` premiers) et on le signale dans le log."""
+    garde l'ordre de la recherche (les `top_n` premiers) et on le signale dans le log.
+
+    Garde-fou (TKT-41) : prompt encadré (RERANK_PROMPT, extraits neutralisés), et un extrait
+    marqué injection_suspecte ne passe jamais devant un extrait sain, quel que soit le
+    classement du LLM. Le tri se fait AVANT la coupe à `top_n` : un extrait piégé ne peut pas
+    évincer un extrait sain. Un faux positif reste gardé, juste après les extraits sains.
+    LlamaIndex coupe à `top_n` : on lui fait classer une copie sans coupe (une par appel, rien
+    de partagé entre deux questions simultanées), puis on trie et on coupe nous-mêmes.
+    """
+    from llama_index.core import PromptTemplate
     from llama_index.core.postprocessor import LLMRerank
+    from llama_index.core.prompts import PromptType
 
     class RerankLLM(LLMRerank):
+        def _sans_coupe(self, nodes):
+            return self.model_copy(update={"top_n": max(len(nodes), 1)})
+
         def _repli(self, classes, nodes):
             # Rien de classé (réponse hors format, ou vide) : on garde la recherche telle quelle
             # plutôt que de répondre « introuvable », mais on le dit : sinon le reranking
@@ -179,23 +212,37 @@ def _rerank_llm(top_n: int, llm):
                     "Reranker llm : le LLM n'a classé aucun des %d extraits, "
                     "ordre de la recherche gardé.", len(nodes)
                 )
-            return classes or nodes[: self.top_n]
+                return nodes[: self.top_n]
+            # Tri stable : l'ordre du LLM est gardé dans chaque groupe.
+            return sorted(classes, key=_suspect)[: self.top_n]
 
         def _postprocess_nodes(self, nodes, query_bundle=None):
             try:
-                classes = super()._postprocess_nodes(nodes, query_bundle)
+                classes = LLMRerank._postprocess_nodes(
+                    self._sans_coupe(nodes), nodes, query_bundle
+                )
             except (ValueError, IndexError):
                 classes = []
             return self._repli(classes, nodes)
 
         async def _apostprocess_nodes(self, nodes, query_bundle=None):
             try:
-                classes = await super()._apostprocess_nodes(nodes, query_bundle)
+                classes = await LLMRerank._apostprocess_nodes(
+                    self._sans_coupe(nodes), nodes, query_bundle
+                )
             except (ValueError, IndexError):
                 classes = []
             return self._repli(classes, nodes)
 
-    return RerankLLM(top_n=top_n, llm=llm, parse_choice_select_answer_fn=lire_classement)
+    return RerankLLM(
+        top_n=top_n,
+        llm=llm,
+        choice_select_prompt=PromptTemplate(
+            config.RERANK_PROMPT, prompt_type=PromptType.CHOICE_SELECT
+        ),
+        format_node_batch_fn=extraits_pour_le_reranker,
+        parse_choice_select_answer_fn=lire_classement,
+    )
 
 
 def cle_reranker(top_n: int) -> tuple:
