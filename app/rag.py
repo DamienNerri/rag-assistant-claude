@@ -17,7 +17,7 @@ from llama_index.core.response_synthesizers import ResponseMode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
 from llama_index.core.vector_stores.types import VectorStoreQueryMode
 
-from app import config
+from app import config, pii
 from app.access import User
 from app.garde_fou import BALISE_EXTRAITS, neutraliser
 from app.ingest import build_index
@@ -170,8 +170,16 @@ class RagEngine:
             # Pas SIMPLE_SUMMARIZE : il envoie les extraits comme une liste Python.
             response_mode=ResponseMode.COMPACT,
         )
-        requete = QueryBundle(question)
-        noeuds = moteur.retrieve(requete)
+        # Le LLM voit la question masquée selon PII_ENTREE. La recherche est locale (embedding
+        # Ollama, BM25, seuil, cross-encoder) : elle garde la question d'origine, sauf avec le
+        # reranker llm, qui la lit aussi. Alors seul l'embedding dense garde l'originale.
+        masquee = pii.entree(question)
+        if config.RERANKER.lower() == "llm":
+            recherche = QueryBundle(masquee, custom_embedding_strs=[question])
+        else:
+            recherche = QueryBundle(question)
+        requete = QueryBundle(masquee)
+        noeuds = moteur.retrieve(recherche)
         if not noeuds:
             return Answer(config.NOT_FOUND)  # sans appeler le LLM
 
@@ -186,7 +194,7 @@ class RagEngine:
         for n in noeuds:
             sources.setdefault(format_source(n.node.metadata), n)
         return Answer(
-            text=texte,
+            text=pii.sortie(texte),
             sources=[format_source(n.node.metadata, n.score) for n in sources.values()],
             contexts=[n.node.get_content() for n in noeuds],
         )

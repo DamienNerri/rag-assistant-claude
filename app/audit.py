@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-from app import config
+from app import config, pii
 from app.access import agents_connus
 
 # Même borne que le maximum de config.AUDIT_RETENTION_JOURS : à changer ensemble.
@@ -149,7 +149,7 @@ class AuditLog:
             connexion.execute(JOURNAL.insert().values(
                 horodatage=_maintenant(),
                 login=_texte(login),
-                question=_texte(question),
+                question=pii.journal(_texte(question)),
                 agents=_liste([_nom_agent(a) for a in _elements(agents)]),
                 sources=_liste(_elements(sources)),
                 duree_ms=round(duree_ms),
