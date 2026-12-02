@@ -4,23 +4,12 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from app.access import get_user, peut_utiliser
 from app.auth import check_password
-
-# Faux « sed -i '' 's|motif|texte|' fichier » : la seule forme employée par le README.
-SED = """
-import pathlib, re, sys
-option, suffixe, script, fichier = sys.argv[1:]
-assert (option, suffixe) == ("-i", "")
-_, motif, texte, _ = script.split("|")
-chemin = pathlib.Path(fichier)
-chemin.write_text(re.sub(motif, texte, chemin.read_text("utf-8"), flags=re.M), "utf-8")
-"""
 
 RACINE = Path(__file__).resolve().parent.parent
 README = (RACINE / "README.md").read_text(encoding="utf-8")
@@ -111,7 +100,8 @@ def test_lancement_rejouable(tmp_path):
     (tmp_path / "data").mkdir()
     for nom in (".env.example", "data/helpdesk.sql"):
         (tmp_path / nom).write_bytes((RACINE / nom).read_bytes())
-    # ollama, docker, openssl et sqlite3 sont faux ; « sed -i » diffère entre macOS et Linux.
+    # ollama, docker, openssl et sqlite3 sont faux. sed est le vrai : GNU dans la CI (Linux),
+    # BSD sur le Mac, pour prouver que la commande marche sur les deux.
     faux = tmp_path / "bin"
     faux.mkdir()
     commandes = {
@@ -119,21 +109,22 @@ def test_lancement_rejouable(tmp_path):
         "docker": "exit 0",
         "openssl": "echo secret$$",
         "sqlite3": "[ -s \"$1\" ] && exit 1; cat > \"$1\"",
-        "sed": f"exec '{sys.executable}' '{tmp_path}/sed.py' \"$@\"",
     }
     for nom, corps in commandes.items():
         (faux / nom).write_text(f"#!/bin/sh\n{corps}\n", encoding="utf-8")
         (faux / nom).chmod(0o755)
-    # PATH fermé : seuls ces faux, cp et cat existent, donc ni git, ni curl, ni réseau.
-    for nom in ("cp", "cat"):
+    # PATH fermé : seuls ces faux et les vrais cp, cat, sed et rm existent, donc ni git, ni curl,
+    # ni réseau.
+    for nom in ("cp", "cat", "sed", "rm"):
         (faux / nom).symlink_to(shutil.which(nom))
-    (tmp_path / "sed.py").write_text(SED, encoding="utf-8")
 
     def jouer():
         shell = ["/bin/sh", "-c", bloc]
         resultat = subprocess.run(shell, cwd=tmp_path, env={"PATH": str(faux)},
                                   capture_output=True, text=True, timeout=30)
         assert (resultat.returncode, resultat.stderr) == (0, "")
+        # La sauvegarde de sed (qui peut contenir le secret) ne reste pas sur le disque.
+        assert sorted(p.name for p in tmp_path.glob(".env*")) == [".env", ".env.example"]
         return (tmp_path / ".env").read_text(encoding="utf-8")
 
     # Base de 0 octet, laissée par exemple par un sqlite3 interrompu : elle doit être remplie.
@@ -157,6 +148,25 @@ def test_lancement_rejouable(tmp_path):
     (tmp_path / "data/helpdesk.db").unlink()
     assert "\nDATABASE_URL=sqlite:///data/helpdesk.db\n" in jouer()
     assert (tmp_path / "data/helpdesk.db").read_bytes() == base
+
+
+def test_aucun_sed_propre_a_macos():
+    """« sed -i » suivi d'un argument vide : macOS seulement, GNU sed le prend pour le script."""
+    motif = re.compile(r"sed\s+-i\s*(''|\"\")")
+    suivis = subprocess.run(["git", "ls-files", "-z"], cwd=RACINE, capture_output=True,
+                            check=True).stdout.decode().split("\0")
+    fautifs = []
+    for nom in filter(None, suivis):
+        try:
+            texte = (RACINE / nom).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError):
+            continue
+        fautifs += [nom for _ in motif.finditer(texte)]
+    assert fautifs == []
+    # Exemples construits par morceaux, pour que ce fichier ne contienne pas lui-même la forme.
+    for vide in ("''", '""'):
+        assert motif.search(f"sed -i {vide} 's|a|b|' .env")
+    assert not motif.search("sed -i.bak 's|a|b|' .env")
 
 
 def test_tous_les_utilisateurs_et_eux_seuls():

@@ -79,8 +79,8 @@ Puis, dans le dossier du dépôt (bloc rejouable : `.env` et la base déjà remp
 ```bash
 ollama pull qwen3.5:9b && ollama pull embeddinggemma
 [ -f .env ] || cp .env.example .env
-[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i '' 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env
-sed -i '' 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env
+[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i.bak 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env && rm .env.bak
+sed -i.bak 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env && rm .env.bak
 docker compose up --build
 ```
 
