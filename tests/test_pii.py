@@ -80,6 +80,48 @@ def test_deux_iban_a_la_suite():
     assert pii.detecter(texte) == ["IBAN"]
 
 
+# TKT-42 : un candidat rejeté (clé fausse) ne cache plus un IBAN valide placé dedans ou juste après.
+@pytest.mark.parametrize(("texte", "attendu"), [
+    (f"BE68 5390 0754 7035 {IBAN}", f"BE68 5390 0754 7035 {pii.IBAN}"),
+    (f"Lot RH25 {IBAN}", f"Lot RH25 {pii.IBAN}"),
+    (f"Lot RH25 {IBAN} merci", f"Lot RH25 {pii.IBAN} merci"),
+    (f"BE68-5390-0754-7035 {IBAN}.", f"BE68-5390-0754-7035 {pii.IBAN}."),
+])
+def test_iban_apres_un_candidat_rejete(texte, attendu):
+    assert pii.masquer(texte) == attendu
+    assert pii.detecter(texte) == ["IBAN"]
+
+
+# TKT-42 : deux IBAN collés sans séparateur, ou un IBAN après un « _ ».
+@pytest.mark.parametrize(("texte", "attendu"), [
+    (f"{IBAN}BE68 5390 0754 7034", f"{pii.IBAN}{pii.IBAN}"),
+    (f"IBAN {IBAN}BE68 5390 0754 7034 merci", f"IBAN {pii.IBAN}{pii.IBAN} merci"),
+    (f"BE68 5390 0754 7034{IBAN}", f"{pii.IBAN}{pii.IBAN}"),
+    (f"réf_{IBAN}", f"réf_{pii.IBAN}"),
+])
+def test_iban_colles(texte, attendu):
+    assert pii.masquer(texte) == attendu
+
+
+@pytest.mark.parametrize("texte", [
+    # Limites documentées (docs/gouvernance.md) : un IBAN suivi d'un mot collé de moins de
+    # 4 caractères, ou deux IBAN collés sans aucun espace, dépassent la forme reconnue.
+    f"{IBAN}ABC",
+    "FR7630006000011234567890189BE68539007547034",
+])
+def test_iban_limites_connues(texte):
+    assert pii.masquer(texte) == texte
+
+
+def test_motifs_sans_remplacement_de_caracteres():
+    # Les espaces sont insérés par f-string (_ESP), plus par .replace("_", …) : un « _ » dans un
+    # motif resterait un « _ ».
+    for motif in (pii._IBAN, pii._SECU, pii._TELEPHONE):
+        assert pii._ESP in motif.pattern
+    assert "+33" not in pii.masquer("Tél +33 (0) 6 12 34 56 78")
+    assert pii.masquer("Tél 0033 6 12 34 56 78") == f"Tél {pii.TELEPHONE}"
+
+
 @pytest.mark.parametrize("texte", [
     "Le contrat court du 2026-09-30 au 31/01/2027, à 14h30.",
     "Montant annuel : 12 000 € (2400 € par mois), TVA 20 %.",
@@ -93,6 +135,14 @@ def test_deux_iban_a_la_suite():
     "SIRET 732 829 320 00074 et SIRET 73282932000074.",
     "Dossiers 4000 2000 3000 4000 5000.",
     "Horaires 08 30 12.00 13-30.",
+    # TKT-42 : la reprise au caractère suivant ne crée pas de faux positif.
+    "Lot RH25 du 2026-03-12, réf AB12 CD34 EF56 GH78, montant 1 234,56 €.",
+    "Ticket INC2026 FR76 3000 6000 0112 3456 7890 188 (clé fausse).",
+    "Codes FR76AB12CD34EF56GH78IJ90 et BE68 5390 0754 7035.",
+    # Review 1 : seul l'IBAN reprend au caractère suivant ; une suite de groupes de chiffres
+    # rejetée comme carte ne cache pas une carte qui passerait Luhn par hasard.
+    "Dossiers 5471 4967 6411 9308 9798",
+    "Réf 3614 8463 7386 3656 8583 0502 6470",
 ])
 def test_pas_de_faux_positif(texte):
     assert pii.detecter(texte) == []

@@ -24,20 +24,24 @@ CARTE = "[carte bancaire masquée]"
 
 # Le regard arrière évite de réessayer à chaque position d'un long mot sans « @ ».
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# Séparateurs : espace (insécable compris, fréquent dans un texte copié), point, tiret.
-_SEP = "[ .\u00a0\u202f-]"
+# Espaces : ordinaire, insécable et insécable fine (fréquents dans un texte copié).
+_ESP = "[ \u00a0\u202f]"
+# Séparateurs : espace, point, tiret.
+_SEP = f"(?:{_ESP}|[.-])"
 # Groupes de 4 caractères, séparés ou non par un espace ou un tiret ; le dernier en a de 1 à 4.
 # Insensible à la casse : le motif peut avaler un mot qui suit (« … 7034 de Paul »), d'où
-# l'essai de préfixes plus courts quand la clé échoue (_iban_plus_court).
+# l'essai de préfixes plus courts quand la clé échoue (_iban_plus_court). Bornes : ni lettre
+# ni chiffre autour (et non \b : un IBAN peut suivre un « _ » ou une lettre accentuée).
+_IBAN_SEP = f"(?:{_ESP}|-)"
 _IBAN = re.compile(
-    r"\b[A-Z]{2}[0-9]{2}(?:[ \u00a0\u202f-]?[A-Z0-9]{4}){2,7}"
-    r"(?:[ \u00a0\u202f-]?[A-Z0-9]{1,4})?\b", re.I
+    rf"(?<![A-Z0-9])[A-Z]{{2}}[0-9]{{2}}(?:{_IBAN_SEP}?[A-Z0-9]{{4}}){{2,7}}"
+    rf"(?:{_IBAN_SEP}?[A-Z0-9]{{1,4}})?(?![A-Z0-9])", re.I
 )
 # Sexe, année, mois (01-12, ou 20-99 pour les cas particuliers), département (2A, 2B en
 # Corse), commune, ordre, clé.
 _SECU = re.compile(
-    r"(?<![\w+])[12]_?[0-9]{2}_?(?:0[1-9]|1[0-2]|[2-9][0-9])_?(?:[0-9]{2}|2[AB])_?"
-    r"[0-9]{3}_?[0-9]{3}_?[0-9]{2}(?![\w])".replace("_", "[ \u00a0\u202f]"), re.I
+    rf"(?<![\w+])[12]{_ESP}?[0-9]{{2}}{_ESP}?(?:0[1-9]|1[0-2]|[2-9][0-9]){_ESP}?"
+    rf"(?:[0-9]{{2}}|2[AB]){_ESP}?[0-9]{{3}}{_ESP}?[0-9]{{3}}{_ESP}?[0-9]{{2}}(?![\w])", re.I
 )
 # Cartes des réseaux courants (préfixe 3 à 6) : 19 ou 16 chiffres par groupes de 4, ou
 # 15 chiffres en 4-6-5 (American Express), avec le même séparateur partout. Longueurs fixes :
@@ -56,8 +60,8 @@ _CARTE = re.compile(
 # 0X XX XX XX XX, +33 X XX XX XX XX ou 0033… ; même séparateur (espace, point, tiret ou rien)
 # partout. Limite connue : une référence de 10 chiffres commençant par 0 est masquée aussi.
 _TELEPHONE = re.compile(
-    r"(?<![\w+])(?:\+33_?(?:\(0\)_?)?|0033_?|0)[1-9]".replace("_", "[ \u00a0\u202f]")
-    + rf"(?P<s>{_SEP}?)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?![\w])"
+    rf"(?<![\w+])(?:\+33{_ESP}?(?:\(0\){_ESP}?)?|0033{_ESP}?|0)[1-9]"
+    rf"(?P<s>{_SEP}?)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?![\w])"
 )
 
 
@@ -92,7 +96,7 @@ def _luhn(texte: str) -> bool:
 
 def _iban_plus_court(texte: str) -> str | None:
     """Le candidat sans son dernier groupe, tant qu'il peut encore être un IBAN."""
-    court = re.sub(r"[ \u00a0\u202f-]?[A-Za-z0-9]{1,4}$", "", texte)
+    court = re.sub(rf"{_IBAN_SEP}?[A-Za-z0-9]{{1,4}}$", "", texte)
     return court if len(_chiffres(court)) >= 15 else None
 
 
@@ -106,14 +110,18 @@ def _carte_plus_courte(texte: str) -> str | None:
 
 # Dans cet ordre : un IBAN ou un numéro de sécurité sociale contient des suites de chiffres
 # qu'on prendrait sinon pour une carte ou un téléphone. Les marques ne contiennent aucun chiffre.
-# (type, motif, contrôle de la clé, préfixe plus court à essayer si elle échoue, marque)
+# (type, motif, contrôle de la clé, préfixe plus court à essayer si elle échoue, marque,
+#  reprise fine : voir _traiter)
 _RECONNAISSEURS = (
-    ("e-mail", _EMAIL, None, None, EMAIL),
-    ("IBAN", _IBAN, _iban_valide, _iban_plus_court, IBAN),
-    ("sécurité sociale", _SECU, _secu_valide, None, SECU),
-    ("carte bancaire", _CARTE, _luhn, _carte_plus_courte, CARTE),
-    ("téléphone", _TELEPHONE, None, None, TELEPHONE),
+    ("e-mail", _EMAIL, None, None, EMAIL, False),
+    ("IBAN", _IBAN, _iban_valide, _iban_plus_court, IBAN, True),
+    ("sécurité sociale", _SECU, _secu_valide, None, SECU, False),
+    ("carte bancaire", _CARTE, _luhn, _carte_plus_courte, CARTE, False),
+    ("téléphone", _TELEPHONE, None, None, TELEPHONE, False),
 )
+# Plus long que le plus long candidat IBAN (44 caractères avec ses séparateurs), plus un
+# caractère pour la borne de fin.
+_FENETRE_COLLE = 64
 
 
 def _valide(candidat: str, valide, plus_court) -> str | None:
@@ -128,19 +136,42 @@ def _valide(candidat: str, valide, plus_court) -> str | None:
 def _traiter(texte: str) -> tuple[str, list[str]]:
     """(texte masqué, types trouvés)."""
     types = []
-    for nom, motif, valide, plus_court, marque in _RECONNAISSEURS:
-        trouves, morceaux, position = [], [], 0
-        while (trouve := motif.search(texte, position)) is not None:
+    for nom, motif, valide, plus_court, marque, reprise_fine in _RECONNAISSEURS:
+        trouves, morceaux, position, colle = [], [], 0, False
+        while True:
+            if colle:
+                # Juste après un IBAN raccourci (dont on a retiré la fin) : un autre peut
+                # commencer là sans séparateur (deux IBAN collés). On l'essaie à cette seule
+                # position, sans la borne de début du motif, qui voit le caractère d'avant et
+                # échouerait au milieu d'un mot.
+                colle = False
+                trouve = motif.match(texte[position:position + _FENETRE_COLLE])
+                if trouve is None:
+                    continue
+                debut = position
+            else:
+                trouve = motif.search(texte, position)
+                if trouve is None:
+                    break
+                debut = 0
+            depart = debut + trouve.start()
             donnee = _valide(trouve[0], valide, plus_court)
             if donnee is None:
-                morceaux.append(texte[position:trouve.end()])
-                position = trouve.end()
+                # Clé fausse. IBAN : on reprend au caractère suivant, et non après le candidat,
+                # qui peut contenir le début d'un vrai IBAN (« RH25 FR76 … », ou un premier IBAN
+                # mal recopié suivi d'un bon) ; la borne de début du motif empêche de repartir
+                # au milieu d'un mot. Les autres types reprennent après le candidat : une suite
+                # de groupes de chiffres cache sinon, par hasard, une carte qui passe Luhn.
+                suite = depart + 1 if reprise_fine else debut + trouve.end()
+                morceaux.append(texte[position:suite])
+                position = suite
                 continue
             trouves.append(donnee)
-            morceaux.append(texte[position:trouve.start()] + marque)
+            morceaux.append(texte[position:depart] + marque)
             # On reprend juste après la donnée : la suite gardée peut commencer une autre
             # donnée du même type (deux IBAN à la suite). `donnee` n'est jamais vide.
-            position = trouve.start() + len(donnee)
+            position = depart + len(donnee)
+            colle = reprise_fine and len(donnee) < len(trouve[0])
         texte = "".join(morceaux) + texte[position:]
         if trouves:
             types.append(nom)
