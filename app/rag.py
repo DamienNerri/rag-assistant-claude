@@ -1,5 +1,8 @@
 """Moteur RAG : recherche filtrée par les droits, seuil de similarité, puis réponse du LLM.
 
+Recherche vectorielle par défaut ; RECHERCHE=hybride y ajoute une recherche creuse BM25
+(app/creux.py), RERANKER reclasse les extraits trouvés avant d'en garder TOP_K.
+
 Le filtre de droits est appliqué par la base vectorielle PENDANT la recherche : un chunk
 interdit n'est jamais renvoyé, donc il ne peut jamais atteindre le LLM. Demander au LLM
 de « ne pas révéler » un contenu ne protégerait de rien.
@@ -11,11 +14,12 @@ from llama_index.core import PromptTemplate, QueryBundle, Settings
 from llama_index.core.postprocessor import SimilarityPostprocessor
 from llama_index.core.response_synthesizers import ResponseMode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
+from llama_index.core.vector_stores.types import VectorStoreQueryMode
 
 from app import config
 from app.access import User
 from app.ingest import build_index
-from app.models import get_embed_model, get_llm
+from app.models import get_embed_model, get_llm, get_reranker
 
 # Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
 # garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
@@ -73,6 +77,35 @@ def access_filter(user: User) -> MetadataFilters:
     )
 
 
+def options_recherche(top_k: int) -> dict:
+    """Arguments de as_retriever / as_query_engine selon RECHERCHE et RERANKER.
+
+    Avec un reranker, on récupère RERANK_CANDIDATS extraits (au moins top_k) : il en gardera
+    top_k. En hybride, autant de candidats par la recherche creuse que par la dense.
+    """
+    candidats = max(config.RERANK_CANDIDATS, top_k) if config.RERANKER else top_k
+    options = {"similarity_top_k": candidats}
+    if config.RECHERCHE == "hybride":
+        options |= {
+            "vector_store_query_mode": VectorStoreQueryMode.HYBRID,
+            "sparse_top_k": candidats,
+            "hybrid_top_k": candidats,
+        }
+    return options
+
+
+def postprocesseurs(top_k: int) -> list:
+    """Seuil puis reranker. En hybride, le seuil (un cosinus) est déjà appliqué aux résultats
+    denses avant la fusion (app/creux.py) : les scores fusionnés ne sont pas des cosinus."""
+    liste = []
+    if config.RECHERCHE == "vectoriel":
+        liste.append(SimilarityPostprocessor(similarity_cutoff=config.SIMILARITY_CUTOFF))
+    reranker = get_reranker(top_k)
+    if reranker is not None:
+        liste.append(reranker)
+    return liste
+
+
 class RagEngine:
     """Index vectoriel + LLM. Les droits sont appliqués à chaque question."""
 
@@ -92,11 +125,9 @@ class RagEngine:
 
         moteur = self.index.as_query_engine(
             llm=Settings.llm,
-            similarity_top_k=config.TOP_K,
             filters=access_filter(user),
-            node_postprocessors=[
-                SimilarityPostprocessor(similarity_cutoff=config.SIMILARITY_CUTOFF)
-            ],
+            node_postprocessors=postprocesseurs(config.TOP_K),
+            **options_recherche(config.TOP_K),
             text_qa_template=QA_PROMPT,
             refine_template=REFINE_PROMPT,
             # Pas SIMPLE_SUMMARIZE : il envoie les extraits comme une liste Python.

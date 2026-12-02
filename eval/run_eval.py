@@ -99,6 +99,10 @@ def run_params(items: list[dict]) -> dict:
         "top_k": config.TOP_K,
         "similarity_cutoff": config.SIMILARITY_CUTOFF,
         "vector_store": config.VECTOR_STORE.lower(),
+        # TKT-38 : recherche vectorielle ou hybride, reranker éventuel
+        "recherche": config.RECHERCHE,
+        "reranker": config.RERANKER or "aucun",
+        "rerank_candidats": config.RERANK_CANDIDATS if config.RERANKER else 0,
         "eval_user": ", ".join(sorted({item["utilisateur"] for item in items})),
         # Deux runs sur des jeux différents ne se comparent pas.
         "nb_questions": len(items),

@@ -42,6 +42,13 @@ def arguments(argv=None) -> argparse.Namespace:
         help="fichier de questions (défaut : bench/questions.json ; eval/questions.json marche "
              "aussi)",
     )
+    p.add_argument(
+        "--recherche", choices=("vectoriel", "hybride"),
+        help="mode de recherche (défaut : RECHERCHE du .env)",
+    )
+    p.add_argument(
+        "--reranker", metavar="NOM", help="reranker : llm, ou un cross-encoder (défaut : RERANKER)"
+    )
     return p.parse_args(argv)
 
 
@@ -220,6 +227,8 @@ def lancer(args, client) -> dict:
         "embedding_rag": None,
         "nb_questions": len(questions),
         "questions": nom_questions(args.questions),
+        "recherche": config.RECHERCHE,
+        "reranker": config.RERANKER or "aucun",
         "horodatage": datetime.now().isoformat(timespec="seconds"),
         "rapide": args.rapide,
         "materiel": materiel.dict(),
@@ -297,6 +306,10 @@ def _mesurer_tout(args, client, embeds, llms, questions, resultats) -> None:
 def main(argv=None, client=None) -> int:
     args = arguments(argv)
     isoler()
+    if args.recherche:
+        config.RECHERCHE = args.recherche
+    if args.reranker is not None:
+        config.RERANKER = args.reranker
     # Lus avant les mesures, qui changent ces réglages d'un modèle à l'autre.
     defauts = (config.OLLAMA_MODEL, config.EMBED_MODEL)
     try:

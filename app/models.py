@@ -1,6 +1,6 @@
 """Fabriques des modèles : LLM (LlamaIndex et LangChain) et embeddings.
 
-Le reste du code ne connaît que ces trois fonctions : changer de fournisseur se fait
+Le reste du code ne connaît que ces fonctions : changer de fournisseur se fait
 par la variable LLM_PROVIDER, sans toucher au code. Les bibliothèques des fournisseurs
 sont importées DANS les fonctions, pour ne charger que celle qui sert.
 """
@@ -127,6 +127,47 @@ def get_chat_model():
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(model=config.OPENAI_MODEL, temperature=0, timeout=config.REQUEST_TIMEOUT)
+
+
+def _rerank_llm(top_n: int, llm):
+    """LLMRerank qui ne fait jamais échouer la question : si le LLM répond hors format, on
+    garde l'ordre de la recherche (les `top_n` premiers)."""
+    from llama_index.core.postprocessor import LLMRerank
+
+    class RerankLLM(LLMRerank):
+        def _postprocess_nodes(self, nodes, query_bundle=None):
+            try:
+                classes = super()._postprocess_nodes(nodes, query_bundle)
+            except (ValueError, IndexError):
+                classes = []
+            # Rien de classé (réponse hors format, ou vide) : on garde la recherche telle quelle
+            # plutôt que de répondre « introuvable ».
+            return classes or nodes[: self.top_n]
+
+    return RerankLLM(top_n=top_n, llm=llm)
+
+
+def get_reranker(top_n: int):
+    """Reranker de RERANKER, qui garde `top_n` extraits ; None si RERANKER est vide.
+
+    « llm » : le LLM du projet classe les extraits (local avec Ollama). Sinon, un cross-encoder
+    sentence-transformers (BAAI/bge-reranker-v2-m3…), à installer à part.
+    """
+    nom = config.RERANKER
+    if not nom:
+        return None
+    if nom.lower() == "llm":
+        return _rerank_llm(top_n, get_llm())
+    try:
+        import sentence_transformers  # noqa: F401
+    except ImportError:
+        raise RuntimeError(
+            f"RERANKER={nom} demande le paquet sentence-transformers "
+            "(pip install sentence-transformers) ; ou RERANKER=llm, ou vide."
+        ) from None
+    from llama_index.core.postprocessor import SentenceTransformerRerank
+
+    return SentenceTransformerRerank(model=nom, top_n=top_n)
 
 
 def get_embed_model():
