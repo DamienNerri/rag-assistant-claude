@@ -66,16 +66,20 @@ def split(documents):
         if source is not None and origine.get(source.node_id) is not None:
             node.relationships[NodeRelationship.SOURCE] = origine[source.node_id]
     if config.DETECTION_INJECTION:
+        deja: dict[str, set[str]] = {}
         for node in nodes:
-            marquer_si_suspect(node)
+            marquer_si_suspect(node, deja)
     return nodes
 
 
-def marquer_si_suspect(node) -> bool:
+def marquer_si_suspect(node, deja: dict[str, set[str]] | None = None) -> bool:
     """Marque le chunk qui ressemble à une consigne adressée au modèle, et le journalise.
 
     Le chunk est gardé : un faux positif ne fait disparaître aucune information, et le modèle
     lit la marque à côté de l'extrait. Hors embedding : elle ne doit pas changer la recherche.
+
+    `deja` retient, par document, les motifs déjà journalisés : une consigne dans la zone de
+    chevauchement de deux chunks marque les deux chunks, mais n'est journalisée qu'une fois.
     """
     motifs = detecter(node.get_content(metadata_mode=MetadataMode.NONE))
     if not motifs:
@@ -85,8 +89,15 @@ def marquer_si_suspect(node) -> bool:
     node.excluded_embed_metadata_keys = [*node.excluded_embed_metadata_keys, CLE_SUSPECT]
     origine = ", ".join(
         str(node.metadata[cle]) for cle in ("source", "page", "ticket") if cle in node.metadata
-    )
-    signaler(origine or "source inconnue", motifs)
+    ) or "source inconnue"
+    if deja is not None:
+        # Le document d'origine (une page d'un PDF, un ticket…) ; à défaut, sa description.
+        source = node.relationships.get(NodeRelationship.SOURCE)
+        vus = deja.setdefault(source.node_id if source is not None else origine, set())
+        motifs = [m for m in motifs if m not in vus]
+        vus.update(motifs)
+    if motifs:
+        signaler(origine, motifs)
     return True
 
 

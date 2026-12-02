@@ -10,7 +10,8 @@ de « ne pas révéler » un contenu ne protégerait de rien.
 
 from dataclasses import dataclass, field
 
-from llama_index.core import PromptTemplate, QueryBundle, Settings
+from llama_index.core import ChatPromptTemplate, QueryBundle, Settings
+from llama_index.core.llms import MessageRole
 from llama_index.core.postprocessor import SimilarityPostprocessor
 from llama_index.core.response_synthesizers import ResponseMode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
@@ -24,9 +25,15 @@ from app.models import cle_reranker, get_embed_model, get_llm, get_reranker
 
 # Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
 # garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
-# Les extraits sont des données : entre deux balises, après les consignes. Tout chevron d'un
-# document est neutralisé, pour qu'il ne puisse pas refermer le cadre lui-même. La réponse
-# provisoire aussi : elle vient d'extraits.
+# Gabarits de chat : les consignes dans un vrai message système, les extraits et la question
+# dans le message utilisateur. Une consigne cachée dans un extrait n'est donc jamais dans le
+# même message que les règles. Un LLM qui n'est pas de chat reçoit les deux messages mis bout
+# à bout (messages_to_prompt), dans le même ordre ; une ligne d'extrait qui commence par
+# « assistant: » y imite un tour de parole, mais reste dans le cadre (aucun LLM du projet
+# n'est concerné : Ollama, Bedrock et OpenAI sont des LLM de chat).
+# Les extraits sont des données : entre deux balises. Tout chevron d'un document est
+# neutralisé, pour qu'il ne puisse pas refermer le cadre lui-même. La réponse provisoire
+# aussi : elle vient d'extraits.
 _OUVRE, _FERME = f"<{BALISE_EXTRAITS}>", f"</{BALISE_EXTRAITS}>"
 
 
@@ -34,22 +41,28 @@ def _neutre(variable: str):
     return lambda **valeurs: neutraliser(valeurs.get(variable, ""))
 
 
-QA_PROMPT = PromptTemplate(
-    config.SYSTEM_PROMPT
-    + f"\n\nExtraits :\n{_OUVRE}\n{{context_str}}\n{_FERME}\n"
-    "Question : {query_str}\nRéponse : ",
-    function_mappings={"context_str": _neutre("context_str")},
+def _gabarit(utilisateur: str, neutralises: tuple[str, ...]) -> ChatPromptTemplate:
+    """SYSTEM_PROMPT en rôle system, `utilisateur` en rôle user, variables neutralisées."""
+    return ChatPromptTemplate.from_messages(
+        [
+            (MessageRole.SYSTEM, config.SYSTEM_PROMPT),
+            (MessageRole.USER, utilisateur),
+        ],
+        function_mappings={variable: _neutre(variable) for variable in neutralises},
+    )
+
+
+QA_PROMPT = _gabarit(
+    f"Extraits :\n{_OUVRE}\n{{context_str}}\n{_FERME}\nQuestion : {{query_str}}\nRéponse : ",
+    ("context_str",),
 )
 # Utilisé seulement si les extraits débordent du contexte : sans lui, LlamaIndex
 # prendrait son gabarit anglais, sans nos consignes.
-REFINE_PROMPT = PromptTemplate(
-    config.SYSTEM_PROMPT
-    + "\n\nRéponse provisoire : {existing_answer}\n\nAutres extraits :\n"
+REFINE_PROMPT = _gabarit(
+    "Réponse provisoire : {existing_answer}\n\nAutres extraits :\n"
     f"{_OUVRE}\n{{context_msg}}\n{_FERME}\n"
     "Question : {query_str}\nRéponse complétée : ",
-    function_mappings={
-        "context_msg": _neutre("context_msg"), "existing_answer": _neutre("existing_answer")
-    },
+    ("context_msg", "existing_answer"),
 )
 # Ce que le LLM peut mettre autour de NOT_FOUND (guillemets, gras, espaces insécables).
 HABILLAGE = " \t\n\u00a0\u202f«»“”\"'*."

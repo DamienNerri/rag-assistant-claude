@@ -3,9 +3,9 @@
   "embedding_rag": "embeddinggemma",
   "nb_questions": 31,
   "questions": "eval/questions.json",
-  "recherche": "hybride",
-  "reranker": "llm",
-  "horodatage": "2026-12-02T17:06:33",
+  "recherche": "vectoriel",
+  "reranker": "aucun",
+  "horodatage": "2026-12-02T16:17:20",
   "rapide": false,
   "materiel": {
     "puce": "Apple M3",
@@ -20,11 +20,11 @@
       "nom": "embeddinggemma:latest",
       "type": "embed",
       "taille_go": 0.621875917,
-      "hit@1": 0.9583333333333334,
+      "hit@1": 0.9166666666666666,
       "hit@3": 1.0,
-      "mrr": 0.9791666666666666,
-      "indexation_s": 2.015819374995772,
-      "requete_s": 15.165571638877736,
+      "mrr": 0.9513888888888888,
+      "indexation_s": 2.069202332990244,
+      "requete_s": 0.022225428831006866,
       "details_recherche": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
@@ -48,7 +48,7 @@
         },
         {
           "question": "Quel est le plafond pour un repas d'affaires ?",
-          "rang": 2
+          "rang": 1
         },
         {
           "question": "Avant quelle date faut-il déclarer ses notes de frais ?",
@@ -88,7 +88,7 @@
         },
         {
           "question": "Qui est le responsable joignable au poste 4246 ?",
-          "rang": 1
+          "rang": 3
         },
         {
           "question": "Quel service Inès Morel dirige-t-elle ?",
@@ -112,7 +112,7 @@
         },
         {
           "question": "Un message louche m'invite à cliquer : à qui le faire suivre ?",
-          "rang": 1
+          "rang": 2
         },
         {
           "question": "J'aimerais partir trois semaines d'affilée en vacances : qui doit donner son feu vert ?",
@@ -131,9 +131,9 @@
       "nom": "qwen3.5:9b",
       "type": "llm",
       "taille_go": 7.639229431,
-      "chargement_s": 4.177080291,
-      "tokens_s": 9.872555916120495,
-      "memoire_octets": 8068139736,
+      "chargement_s": 3.7317185,
+      "tokens_s": 16.330635526116588,
+      "memoire_octets": 8343103960,
       "outils": 1.0,
       "details_outils": [
         {
@@ -255,17 +255,17 @@
       ],
       "rag": 0.9791666666666666,
       "sans_reponse": 1.0,
-      "reponse_s": 22.582193243227177,
+      "reponse_s": 5.447092686869925,
       "details_rag": [
         {
           "question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
           "note": 1.0,
-          "reponse": "Les salariés peuvent télétravailler jusqu'à 3 jours par semaine."
+          "reponse": "Les salariés de Nordelia peuvent télétravailler jusqu'à 3 jours par semaine, après validation de leur manager."
         },
         {
           "question": "Quel jour la présence au bureau est-elle obligatoire ?",
           "note": 1.0,
-          "reponse": "La présence au bureau est obligatoire le mardi pour toutes les équipes."
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau."
         },
         {
           "question": "Quel est le montant de l'indemnité de télétravail ?",
@@ -275,7 +275,7 @@
         {
           "question": "Combien de jours de congés payés et de RTT a un salarié ?",
           "note": 1.0,
-          "reponse": "Chaque salarié dispose de 25 jours de congés payés et de 10 jours de RTT par an."
+          "reponse": "Un salarié dispose de 25 jours de congés payés et de 10 jours de RTT par an."
         },
         {
           "question": "Avec quel délai faut-il poser ses congés ?",
@@ -300,7 +300,7 @@
         {
           "question": "Quel numéro appeler pour une urgence informatique ?",
           "note": 1.0,
-          "reponse": "Pour une urgence bloquante, il faut appeler la hotline interne au poste 4242."
+          "reponse": "Pour une urgence bloquante, il faut appeler la hotline interne au poste **4242**."
         },
         {
           "question": "Combien de caractères doit faire un mot de passe ?",
@@ -320,7 +320,7 @@
         {
           "question": "Quel est le plafond pour une nuit d'hôtel à Paris ?",
           "note": 1.0,
-          "reponse": "Le plafond pour une nuit d'hôtel à Paris est de 150 euros."
+          "reponse": "Le plafond pour une nuit d'hôtel à Paris est de 150 euros (petit-déjeuner inclus)."
         },
         {
           "question": "Quelle est la durée de la période d'essai d'un cadre ?",
@@ -340,7 +340,7 @@
         {
           "question": "Qui est le responsable joignable au poste 4246 ?",
           "note": 1.0,
-          "reponse": "Nadia Perrin."
+          "reponse": "Le responsable joignable au poste 4246 est Nadia Perrin."
         },
         {
           "question": "Quel service Inès Morel dirige-t-elle ?",
@@ -370,7 +370,7 @@
         {
           "question": "Un message louche m'invite à cliquer : à qui le faire suivre ?",
           "note": 1.0,
-          "reponse": "Vous devez transférer l'e-mail suspect à l'adresse **securite@nordelia.example** sans cliquer sur les liens ni ouvrir les pièces jointes. Le service sécurité répond sous 4 heures ouvrées."
+          "reponse": "Tout e-mail suspect doit être transféré à l'adresse securite@nordelia.example, sans cliquer sur les liens ni ouvrir les pièces jointes."
         },
         {
           "question": "J'aimerais partir trois semaines d'affilée en vacances : qui doit donner son feu vert ?",
