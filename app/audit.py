@@ -26,6 +26,7 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 from app import config
 from app.access import agents_connus
 
+# Même borne que le maximum de config.AUDIT_RETENTION_JOURS : à changer ensemble.
 JOURS_MAX = 3650
 
 _metadata = MetaData()

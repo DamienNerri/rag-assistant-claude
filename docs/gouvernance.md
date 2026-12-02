@@ -7,7 +7,7 @@ Document de travail, pas un avis juridique : les points marqués « à valider �
 | Donnée | Où elle va avec la configuration par défaut (`LLM_PROVIDER=ollama`) | Ce qui change avec un fournisseur cloud |
 | --- | --- | --- |
 | Documents (`documents/`) et helpdesk SQL | Découpés et vectorisés par Ollama sur la machine, stockés dans Qdrant (ou PostgreSQL/pgvector) en local. | Rien : les embeddings restent toujours locaux (`app/models.py`, `get_embed_model`). |
-| Question et extraits retrouvés | Envoyés au LLM local (Ollama, `qwen3.5:9b`). Rien ne sort de la machine, sauf la recherche de l'agent Clients dans Notion (ligne suivante). | Envoyés au fournisseur : AWS Bedrock (`BEDROCK_MODEL_ID`, région `AWS_REGION`, `eu-north-1` par défaut) ou OpenAI (`OPENAI_MODEL`). |
+| Question et extraits retrouvés | Envoyés au LLM local (Ollama, `qwen3.5:9b`). Rien ne sort de la machine. La question ne part pas non plus chez Notion : l'agent Clients y relit toute la base, puis filtre en local (ligne suivante). | Envoyés au fournisseur : AWS Bedrock (`BEDROCK_MODEL_ID`, région `AWS_REGION`, `eu-north-1` par défaut) ou OpenAI (`OPENAI_MODEL`). |
 | Base clients | Lue dans Notion (service cloud, par l'API) seulement quand l'agent Clients est appelé (rôle finance ou direction), jamais indexée. Notion héberge déjà ces données. | Les lignes trouvées partent aussi chez le fournisseur du LLM, dans la réponse de l'agent. |
 | Journal d'audit | Base SQL locale (`AUDIT_DB_URL`, `audit.db`, ou le volume `audit` dans Docker). | Inchangé. |
 | Traces LangSmith | Coupées (`LANGSMITH_TRACING=false`). | Si on les active, questions, extraits et réponses partent chez LangSmith. |
@@ -35,14 +35,14 @@ Protections en place :
 - Application : la commande `python -m scripts.purger_journal` supprime les questions et les échecs de connexion strictement plus vieux que cette durée (`--jours N` pour une autre durée). Dans Docker : `docker compose run --rm --no-deps api python -m scripts.purger_journal`.
 - La purge est manuelle : il faut la planifier (cron, tâche de l'hébergeur). Une durée invalide (0, négative, plus de 3650) est refusée avec un message, sans rien supprimer.
 - Les statistiques de l'agent Audit ne portent ensuite que sur ce qui reste.
-- Avec SQLite, `DELETE` ne réécrit pas le fichier : les lignes supprimées peuvent rester lisibles dans les pages libres de `audit.db` jusqu'à un `VACUUM` (`sqlite3 audit.db "VACUUM;"`, API arrêtée). À faire après une purge si l'effacement doit être effectif sur le disque.
+- Avec SQLite, `DELETE` ne réécrit pas le fichier : les lignes supprimées peuvent rester lisibles dans les pages libres de `audit.db` jusqu'à un `VACUUM`, API arrêtée : `sqlite3 audit.db "VACUUM;"` sur le Mac ; dans Docker, où l'image n'a pas `sqlite3` et où la base est `/app/var/audit.db`, `docker compose run --rm --no-deps api python -c "import sqlite3; sqlite3.connect('/app/var/audit.db').execute('VACUUM')"`. À faire après une purge si l'effacement doit être effectif sur le disque.
 
 ## 4. AI Act
 
 - Catégorie probable : un assistant documentaire interne, qui répond à partir de documents de l'entreprise, n'entre pas dans les usages interdits ni, a priori, dans les usages à haut risque de l'annexe III (recrutement, évaluation des salariés, accès au crédit…). Il relèverait alors du risque limité (obligations de transparence) ou minimal. **À valider** : utilisé pour décider d'un recrutement, d'une promotion ou de l'octroi d'un crédit à un client, il pourrait devenir à haut risque.
 - Obligation principale qui peut en découler : la transparence (article 50), c'est-à-dire informer l'utilisateur qu'il échange avec une IA quand ce n'est pas évident. Citer les sources de chaque réponse, comme le fait l'assistant, n'est pas exigé par le texte mais permet de vérifier les réponses : bonne pratique.
 - Maîtrise de l'IA : les personnes qui l'utilisent ou l'exploitent doivent être formées à ses limites (le modèle peut se tromper, voir la section 7 du README).
-- Le fournisseur du modèle (Alibaba pour Qwen, Mistral, OpenAI) porte les obligations des modèles d'usage général ; l'entreprise, en tant que déployeur, porte celles de l'usage.
+- Rôles : le fournisseur du modèle (Alibaba pour Qwen, Mistral, OpenAI) porte les obligations des modèles d'usage général. L'entreprise, qui construit l'assistant et le met en service sous son nom, est probablement à la fois fournisseur du système (c'est alors à elle d'informer les utilisateurs qu'ils échangent avec une IA) et déployeur. **À valider.**
 
 ## 5. RGPD
 

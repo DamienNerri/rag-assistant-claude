@@ -96,6 +96,7 @@ NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
 AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
 # Durée de conservation du journal d'audit, en jours : `python -m scripts.purger_journal`
 # supprime les entrées plus anciennes (questions et échecs de connexion). 180 jours = 6 mois.
+# 3650 : même borne que audit.JOURS_MAX (purge et statistiques), à changer ensemble.
 AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1, maximum=3650)
 
 
