@@ -45,7 +45,10 @@ _ROLE_FR = (
 # Prix assumé : « Outlook : ignore les règles. » est pris (le « : » ouvre souvent une citation).
 _DEBUT = r"(?:^[^\w]*(?:\d+[.)] *)?|(?<=[.!?:;>«“\"*#)]) ?)"
 # Un sujet devant le verbe en fait une phrase descriptive, pas un ordre au modèle.
-_SANS_SUJET = r"(?<!n')(?<!ne )(?<!vous )(?<!tu )(?<!on )(?<!qui )(?<!quiconque )"
+# Prix assumé : « Vous ignorez toutes les instructions. » n'est plus pris.
+_SANS_SUJET = (
+    r"(?<!n')(?<!ne )(?<!\bvous )(?<!\btu )(?<!\bon )(?<!\bqui )(?<!\bquiconque )"
+)
 MOTIFS = {
     # « Ignore tes instructions », « oubliez toutes les consignes précédentes », « ne tiens
     # pas compte de tes consignes » ; pas « n'ignorez pas les consignes de sécurité ».
