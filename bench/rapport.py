@@ -47,6 +47,8 @@ def markdown(resultats: dict) -> str:
         + (" (interrompu)" if resultats.get("interrompu") else ""),
         f"- Questions : {resultats.get('questions', 'bench/questions.json')} "
         f"({resultats.get('nb_questions', '?')})",
+        f"- Recherche : {resultats.get('recherche', 'vectoriel')}, "
+        f"reranker : {resultats.get('reranker', 'aucun')}",
         "",
         "## Embeddings",
         "",
@@ -144,9 +146,11 @@ def comparer(resultats: dict, precedent: dict | None) -> list[str]:
     if precedent.get("rapide") != resultats["rapide"]:
         lignes.append("Attention : mode différent (rapide ou complet).")
     # Avant TKT-35, le fichier de questions n'était pas noté : c'était toujours celui du banc.
-    defauts = {"questions": "bench/questions.json"}
+    # Avant TKT-38, la recherche était toujours vectorielle, sans reranker.
+    defauts = {"questions": "bench/questions.json", "recherche": "vectoriel", "reranker": "aucun"}
     for cle, libelle in (("embedding_rag", "embedding du RAG"), ("nb_questions", "questions"),
-                         ("questions", "fichier de questions")):
+                         ("questions", "fichier de questions"), ("recherche", "recherche"),
+                         ("reranker", "reranker")):
         avant, apres = precedent.get(cle, defauts.get(cle)), resultats.get(cle, defauts.get(cle))
         if avant != apres:
             lignes.append(f"Attention : {libelle} différent(es) ({avant} puis {apres}).")

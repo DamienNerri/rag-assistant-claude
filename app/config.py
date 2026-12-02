@@ -138,6 +138,18 @@ CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)
 SECTION_MAX_CHARS = _int("SECTION_MAX_CHARS", 120)
 TOP_K = _int("TOP_K", 3)
 SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.35)
+# vectoriel (défaut) ou hybride : vecteurs denses + recherche creuse BM25 (Qdrant seulement).
+# Changer de mode oblige à réindexer : une collection hybride a un vecteur creux en plus.
+RECHERCHE = _str("RECHERCHE", "vectoriel").lower()
+if RECHERCHE not in ("vectoriel", "hybride"):
+    raise ValueError(f"RECHERCHE doit valoir vectoriel ou hybride, reçu {RECHERCHE!r}")
+# Reranker après la recherche : vide (aucun), « llm » (le LLM du projet classe les extraits) ou
+# le nom d'un cross-encoder sentence-transformers (paquet à installer à part, modèle téléchargé
+# depuis Hugging Face). On récupère RERANK_CANDIDATS extraits, le reranker en garde TOP_K.
+RERANKER = _str("RERANKER")
+if RERANKER.lower() == "aucun":  # la valeur qu'affichent le banc et MLflow
+    RERANKER = ""
+RERANK_CANDIDATS = _int("RERANK_CANDIDATS", 10, minimum=1)
 
 # Même message qu'un document soit absent ou interdit : on ne révèle jamais
 # qu'un document interdit existe.

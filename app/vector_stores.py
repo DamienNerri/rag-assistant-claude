@@ -19,6 +19,10 @@ class EcritureError(Exception):
     """La nouvelle version de l'index est incomplète : l'ancienne reste en service."""
 
 
+class RechercheError(Exception):
+    """Le mode de recherche demandé ne convient pas à l'index ou à la base."""
+
+
 def _verifier(ecrits: int, attendus: int) -> None:
     if ecrits != attendus:
         raise EcritureError(
@@ -109,12 +113,40 @@ class QdrantBackend:
 
     def store(self):
         """Renvoie le QdrantVectorStore de LlamaIndex branché sur l'index en service."""
+        if config.RECHERCHE == "hybride" and self.exists() and not self._est_hybride():
+            raise RechercheError(
+                "RECHERCHE=hybride, mais l'index a été construit sans vecteurs creux : "
+                "réindexez (--reindex) en mode hybride, ou revenez à RECHERCHE=vectoriel."
+            )
         return self._store(self.collection_name)
+
+    def _est_hybride(self) -> bool:
+        """L'index en service a-t-il le vecteur creux de la recherche hybride ?"""
+        from llama_index.vector_stores.qdrant.base import DEFAULT_SPARSE_VECTOR_NAME
+
+        nom = self._cible() or self.collection_name
+        creux = self.client.get_collection(nom).config.params.sparse_vectors or {}
+        return DEFAULT_SPARSE_VECTOR_NAME in creux
 
     def _store(self, nom: str):
         from llama_index.vector_stores.qdrant import QdrantVectorStore
 
-        return QdrantVectorStore(client=self.client, collection_name=nom)
+        if config.RECHERCHE != "hybride":
+            return QdrantVectorStore(client=self.client, collection_name=nom)
+        from qdrant_client import models
+
+        from app import creux
+
+        return QdrantVectorStore(
+            client=self.client,
+            collection_name=nom,
+            enable_hybrid=True,
+            sparse_doc_fn=creux.encoder_documents,
+            sparse_query_fn=creux.encoder_requete,
+            hybrid_fusion_fn=creux.fusion_rrf,
+            # L'IDF est calculé par Qdrant sur la collection : l'encodeur n'en a pas besoin.
+            sparse_config=models.SparseVectorParams(modifier=models.Modifier.IDF),
+        )
 
 
 def _pg_vector_store():
@@ -154,6 +186,11 @@ class PgVectorBackend:
     def __init__(self, engine=None, collection_name: str | None = None):
         from sqlalchemy import create_engine
 
+        if config.RECHERCHE == "hybride":
+            raise RechercheError(
+                "RECHERCHE=hybride demande VECTOR_STORE=qdrant : avec pgvector, la recherche "
+                "reste vectorielle (RECHERCHE=vectoriel)."
+            )
         # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 octets de
         # PostgreSQL, et un autre index ne doit pas porter le nom de la table de travail.
         nom = collection_name or config.COLLECTION_NAME

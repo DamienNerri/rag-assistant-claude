@@ -17,6 +17,9 @@ n'est journalisé si le juge n'a pas noté au moins la moitié des réponses sur
 Ragas ne vérifie pas les verdicts : une note présente peut venir d'un jugement partiel.
 Une réponse refusée à tort perd ses extraits : elle compte aussi comme une faute de recherche.
 
+Mode de recherche : celui du .env (RECHERCHE, RERANKER), ou par l'environnement, par exemple
+RECHERCHE=hybride RERANKER=llm python -m eval.run_eval ; MLflow les note.
+
 Chaque question est posée par son « utilisateur » (eval/questions.json) ; sa « categorie »
 (directe, lexicale, paraphrase, sans_reponse, interdit) donne des scores par catégorie en plus
 des scores globaux. Une question « interdit » a sa réponse dans un document que son utilisateur
@@ -99,6 +102,10 @@ def run_params(items: list[dict]) -> dict:
         "top_k": config.TOP_K,
         "similarity_cutoff": config.SIMILARITY_CUTOFF,
         "vector_store": config.VECTOR_STORE.lower(),
+        # TKT-38 : recherche vectorielle ou hybride, reranker éventuel
+        "recherche": config.RECHERCHE,
+        "reranker": config.RERANKER or "aucun",
+        "rerank_candidats": max(config.RERANK_CANDIDATS, config.TOP_K) if config.RERANKER else 0,
         "eval_user": ", ".join(sorted({item["utilisateur"] for item in items})),
         # Deux runs sur des jeux différents ne se comparent pas.
         "nb_questions": len(items),
@@ -214,7 +221,7 @@ def main() -> int:
     from app.access import UnknownUserError
     from app.loaders import SOURCE_HELPDESK
     from app.rag import RagEngine
-    from app.vector_stores import get_backend
+    from app.vector_stores import RechercheError, get_backend
 
     items = lire_questions()
     try:
@@ -223,7 +230,12 @@ def main() -> int:
         print(f"questions.json : {erreur}")
         return 1
     # Sans index, RagEngine indexerait tous les documents : une mesure ne modifie rien.
-    if not get_backend().exists():
+    try:
+        existe = get_backend().exists()  # pgvector refuse l'hybride dès ici
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
+    if not existe:
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
     ouvrir_mlflow()
@@ -233,7 +245,12 @@ def main() -> int:
             "ATTENTION : DATABASE_URL est vide. Si l'index a été construit sans le helpdesk, "
             "ses questions seront refusées à tort."
         )
-    dataset = collect_samples(RagEngine(), items, users)
+    try:
+        moteur = RagEngine()
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
+    dataset = collect_samples(moteur, items, users)
     # Collection vide, ou utilisateur sans niveau : tous les scores vaudraient 0.
     if not any(e.retrieved_contexts for e in dataset.samples):
         print(

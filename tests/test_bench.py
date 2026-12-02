@@ -910,3 +910,68 @@ def test_comparaison_signale_un_autre_fichier_de_questions():
     assert "fichier de questions différent(es) (bench/questions.json puis eval/questions.json)" in (
         texte
     )
+
+
+# --- TKT-38 : les trois modes de recherche ----------------------------------------------------
+
+def test_options_de_recherche_du_banc():
+    assert run.arguments([]).recherche is None and run.arguments([]).reranker is None
+    args = run.arguments(["--recherche", "hybride", "--reranker", "llm"])
+    assert (args.recherche, args.reranker) == ("hybride", "llm")
+    with pytest.raises(SystemExit):
+        run.arguments(["--recherche", "bm25"])
+
+
+def test_main_applique_le_mode(banc, monkeypatch):
+    monkeypatch.setattr(config, "RECHERCHE", "vectoriel")
+    monkeypatch.setattr(config, "RERANKER", "")
+    assert run.main(["--rapide", "--recherche", "hybride", "--reranker", "llm"],
+                    client=faux_client(api_complete)) == 0
+    [brut] = (banc / "results").glob("*.json")
+    resultats = json.loads(brut.read_text(encoding="utf-8"))
+    assert (resultats["recherche"], resultats["reranker"]) == ("hybride", "llm")
+    rapport_md = next((banc / "results").glob("*.md")).read_text(encoding="utf-8")
+    assert "- Recherche : hybride, reranker : llm" in rapport_md
+
+
+def test_comparaison_signale_un_autre_mode_de_recherche():
+    ancien = resultats_factices()  # banc d'avant TKT-38 : vectoriel, sans reranker
+    meme = {**resultats_factices(), "recherche": "vectoriel", "reranker": "aucun"}
+    texte = "\n".join(rapport.comparer(meme, ancien))
+    assert "recherche différent" not in texte and "reranker différent" not in texte
+    autre = {**resultats_factices(), "recherche": "hybride", "reranker": "llm"}
+    texte = "\n".join(rapport.comparer(autre, ancien))
+    assert "recherche différent(es) (vectoriel puis hybride)" in texte
+    assert "reranker différent(es) (aucun puis llm)" in texte
+
+
+def test_mesurer_embedding_en_hybride(tmp_path, monkeypatch):
+    """Un terme exact suffit en hybride, même quand la dense ne départage rien."""
+    (tmp_path / "a.md").write_text(
+        "# A\n\n## Frais\n\nTexte.\n\n## Poste\n\nAppeler le 4246.", encoding="utf-8")
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "RECHERCHE", "hybride")
+    questions = [{"question": "Qui répond au 4246 ?", "source": "a.md", "section": "Poste",
+                  "mots_cles": ["x"]}]
+    mesure = mesures.mesurer_embedding("faux", questions, MockEmbedding(embed_dim=8))
+    assert mesure["hit@1"] == 1.0
+    assert config.SIMILARITY_CUTOFF == 0.35  # remis après la mesure
+
+
+def test_mesurer_embedding_avec_reranker(tmp_path, monkeypatch):
+    from llama_index.core.postprocessor.types import BaseNodePostprocessor
+
+    class Inverse(BaseNodePostprocessor):
+        def _postprocess_nodes(self, nodes, query_bundle=None):
+            return list(reversed(nodes))
+
+    (tmp_path / "a.md").write_text("# A\n\nIntro.\n\n## Frais\n\nTexte.", encoding="utf-8")
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", str(tmp_path))
+    questions = [{"question": "q", "source": "a.md", "section": "A", "mots_cles": ["x"]}]
+    # MockEmbedding : scores égaux, deux chunks dans un ordre fixe ; le reranker qui inverse
+    # l'ordre change donc le rang du chunk attendu (sans changer hit@3).
+    sans = mesures.mesurer_embedding("faux", questions, MockEmbedding(embed_dim=8))
+    monkeypatch.setattr(mesures, "get_reranker", lambda top_n: Inverse())
+    avec = mesures.mesurer_embedding("faux", questions, MockEmbedding(embed_dim=8))
+    assert sans["hit@1"] + avec["hit@1"] == 1.0
+    assert sans["hit@3"] == avec["hit@3"] == 1.0

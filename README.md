@@ -101,6 +101,9 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Seuil retenu | 0,35 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
 | Ragas : faithfulness, answer_relevancy | 0,964 et 0,835 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
 | Ragas : context_precision, context_recall | 0,988 et 1,000 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
+| Banc (`eval/questions.json`) : hit@1 vectoriel, hybride, hybride + reranker | 92 %, 83 %, 96 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
+| Ragas faithfulness : vectoriel, hybride, hybride + reranker | 0,810, 0,868, 0,914 | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
+| Paraphrases refusées à tort : vectoriel, hybride, hybride + reranker | 62,5 %, 37,5 %, 25 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
 
 À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand.
@@ -110,7 +113,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 - Comptes locaux au lieu d'un SSO.
 - Connexion limitée par adresse et par login (429), compteurs en mémoire d'un seul processus : quelqu'un peut bloquer un login en insistant, et deux fenêtres qui se suivent laissent passer le double. Derrière un proxy ou Docker, les clients peuvent partager une seule adresse. Échecs tracés dans la table `echecs_connexion` du journal d'audit, sans le mot de passe ; un blocage n'y laisse qu'une ligne par fenêtre.
 - Réindexation manuelle. Un document non listé dans `acces.json` est public.
-- Recherche uniquement vectorielle : ni hybride, ni reranker.
+- Recherche vectorielle par défaut. L'hybride (BM25 + vecteurs, Qdrant seulement) et le reranker sont en option (`RECHERCHE`, `RERANKER`). En hybride, le seuil ne filtre que la partie dense : un extrait qui partage un seul terme avec la question atteint le LLM, qui doit refuser, et le score affiché n'est plus un cosinus. Le reranker `llm` est lent : environ 10 s par question. Cross-encoder (bge-reranker) prévu mais non mesuré.
 - Petit modèle local, parfois hésitant sur les outils : sans appel d'outil, l'orchestrateur ne répond pas. La réponse documentaire reste rédigée par le modèle, qui peut se tromper.
 - Un LLM distant recevrait questions et extraits ; LangSmith, s'il est activé, aussi.
 - Journal d'audit gardé `AUDIT_RETENTION_JOURS` jours (180 par défaut), purge manuelle : `python -m scripts.purger_journal` (dans Docker : `docker compose run --rm --no-deps api python -m scripts.purger_journal`). Flux de données, RGPD, AI Act et validation d'un modèle : [gouvernance](docs/gouvernance.md).

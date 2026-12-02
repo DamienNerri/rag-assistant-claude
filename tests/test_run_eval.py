@@ -428,3 +428,12 @@ def test_main_utilisateur_inconnu_dans_le_fichier(monkeypatch, pret, capsys):
     assert run_eval.main() == 1
     assert "questions.json" in capsys.readouterr().out
     assert pret.moteur.appels == []  # rien n'est posé au LLM avant de connaître tout le monde
+
+
+def test_run_params_mode_de_recherche(monkeypatch):
+    p = run_eval.run_params(ITEMS)
+    assert (p["recherche"], p["reranker"], p["rerank_candidats"]) == ("vectoriel", "aucun", 0)
+    monkeypatch.setattr(config, "RECHERCHE", "hybride")
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    p = run_eval.run_params(ITEMS)
+    assert (p["recherche"], p["reranker"], p["rerank_candidats"]) == ("hybride", "llm", 10)
