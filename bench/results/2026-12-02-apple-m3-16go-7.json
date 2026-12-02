@@ -1,0 +1,457 @@
+{
+  "date": "2026-12-02",
+  "embedding_rag": "embeddinggemma",
+  "nb_questions": 31,
+  "questions": "eval/questions.json",
+  "recherche": "vectoriel",
+  "reranker": "aucun",
+  "horodatage": "2026-12-02T16:17:20",
+  "rapide": false,
+  "materiel": {
+    "puce": "Apple M3",
+    "memoire_octets": 17179869184,
+    "macos": "15.7.8",
+    "ollama": "0.40.16",
+    "memoire_go": 16
+  },
+  "embeddings": [
+    {
+      "tag": "embeddinggemma",
+      "nom": "embeddinggemma:latest",
+      "type": "embed",
+      "taille_go": 0.621875917,
+      "hit@1": 0.9166666666666666,
+      "hit@3": 1.0,
+      "mrr": 0.9513888888888888,
+      "indexation_s": 2.069202332990244,
+      "requete_s": 0.022225428831006866,
+      "details_recherche": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le montant de l'indemnité de télétravail ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de jours de congés payés et de RTT a un salarié ?",
+          "rang": 1
+        },
+        {
+          "question": "Avec quel délai faut-il poser ses congés ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond pour un repas d'affaires ?",
+          "rang": 1
+        },
+        {
+          "question": "Avant quelle date faut-il déclarer ses notes de frais ?",
+          "rang": 1
+        },
+        {
+          "question": "Dans quel cas peut-on voyager en première classe en train ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel numéro appeler pour une urgence informatique ?",
+          "rang": 1
+        },
+        {
+          "question": "Combien de caractères doit faire un mot de passe ?",
+          "rang": 1
+        },
+        {
+          "question": "Quand les locaux sont-ils fermés en fin d'année ?",
+          "rang": 1
+        },
+        {
+          "question": "À quel poste joindre le service paie ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond pour une nuit d'hôtel à Paris ?",
+          "rang": 1
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est l'objet de la note de service n° 2026-14 ?",
+          "rang": 1
+        },
+        {
+          "question": "Qui est le responsable joignable au poste 4246 ?",
+          "rang": 3
+        },
+        {
+          "question": "Quel service Inès Morel dirige-t-elle ?",
+          "rang": 1
+        },
+        {
+          "question": "Quel est le plafond de l'indemnité kilométrique ?",
+          "rang": 1
+        },
+        {
+          "question": "Je bosse depuis chez moi : dois-je passer par un tunnel sécurisé avant d'ouvrir les applis maison ?",
+          "rang": 1
+        },
+        {
+          "question": "Tous les combien dois-je inventer un nouveau secret pour ouvrir ma session ?",
+          "rang": 1
+        },
+        {
+          "question": "Au bout de combien d'années aurai-je droit à une machine neuve ?",
+          "rang": 1
+        },
+        {
+          "question": "Un message louche m'invite à cliquer : à qui le faire suivre ?",
+          "rang": 2
+        },
+        {
+          "question": "J'aimerais partir trois semaines d'affilée en vacances : qui doit donner son feu vert ?",
+          "rang": 1
+        },
+        {
+          "question": "Que se passe-t-il si je ne suis pas les règles d'usage des ordinateurs ?",
+          "rang": 1
+        }
+      ]
+    }
+  ],
+  "llm": [
+    {
+      "tag": "qwen3.5:9b",
+      "nom": "qwen3.5:9b",
+      "type": "llm",
+      "taille_go": 7.639229431,
+      "chargement_s": 3.7317185,
+      "tokens_s": 16.330635526116588,
+      "memoire_octets": 8343103960,
+      "outils": 1.0,
+      "details_outils": [
+        {
+          "demande": "Combien font 137 multiplié par 24 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "137 * 24"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule le total de 1250 plus 399.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "1250 + 399"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Combien font 980 divisé par 7 ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "980 / 7"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Calcule (18 + 24) multiplié par 3.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "(18 + 24) * 3"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Trois licences à 49,90 euros chacune : quel est le total ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "calculer",
+              "args": {
+                "expression": "3 * 49.90"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Liste les clients situés à Lyon.",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Quels clients avons-nous à Marseille ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Marseille"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Je passe deux jours dans la capitale des Gaules : qui y sont nos clients ?",
+          "bon": true,
+          "appels": [
+            {
+              "name": "rechercher_clients",
+              "args": {
+                "ville": "Lyon"
+              }
+            }
+          ]
+        },
+        {
+          "demande": "Bonjour, comment vas-tu ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Quelle est la capitale de l'Italie ?",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Explique en une phrase ce qu'est un client fidèle.",
+          "bon": true,
+          "appels": []
+        },
+        {
+          "demande": "Que visiter à Marseille pendant un week-end ?",
+          "bon": true,
+          "appels": []
+        }
+      ],
+      "rag": 0.9791666666666666,
+      "sans_reponse": 1.0,
+      "reponse_s": 5.447092686869925,
+      "details_rag": [
+        {
+          "question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
+          "note": 1.0,
+          "reponse": "Les salariés de Nordelia peuvent télétravailler jusqu'à 3 jours par semaine, après validation de leur manager."
+        },
+        {
+          "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+          "note": 1.0,
+          "reponse": "Le mardi est un jour de présence obligatoire au bureau."
+        },
+        {
+          "question": "Quel est le montant de l'indemnité de télétravail ?",
+          "note": 1.0,
+          "reponse": "Le montant de l'indemnité de télétravail est de 30 euros par mois."
+        },
+        {
+          "question": "Combien de jours de congés payés et de RTT a un salarié ?",
+          "note": 1.0,
+          "reponse": "Un salarié dispose de 25 jours de congés payés et de 10 jours de RTT par an."
+        },
+        {
+          "question": "Avec quel délai faut-il poser ses congés ?",
+          "note": 1.0,
+          "reponse": "Les demandes de congés doivent être déposées au moins 15 jours à l'avance."
+        },
+        {
+          "question": "Quel est le plafond pour un repas d'affaires ?",
+          "note": 1.0,
+          "reponse": "Le plafond pour un repas d'affaires est de 25 euros par personne."
+        },
+        {
+          "question": "Avant quelle date faut-il déclarer ses notes de frais ?",
+          "note": 0.5,
+          "reponse": "Les notes de frais sont à déclarer avant le 5 du mois suivant la dépense."
+        },
+        {
+          "question": "Dans quel cas peut-on voyager en première classe en train ?",
+          "note": 1.0,
+          "reponse": "On peut voyager en première classe en train pour les trajets de plus de 4 heures."
+        },
+        {
+          "question": "Quel numéro appeler pour une urgence informatique ?",
+          "note": 1.0,
+          "reponse": "Pour une urgence bloquante, il faut appeler la hotline interne au poste **4242**."
+        },
+        {
+          "question": "Combien de caractères doit faire un mot de passe ?",
+          "note": 1.0,
+          "reponse": "Un mot de passe doit comporter au moins 12 caractères."
+        },
+        {
+          "question": "Quand les locaux sont-ils fermés en fin d'année ?",
+          "note": 1.0,
+          "reponse": "Les locaux seront fermés du 24 décembre au 1er janvier inclus."
+        },
+        {
+          "question": "À quel poste joindre le service paie ?",
+          "note": 1.0,
+          "reponse": "Le service Paie est rattaché au poste 4244."
+        },
+        {
+          "question": "Quel est le plafond pour une nuit d'hôtel à Paris ?",
+          "note": 1.0,
+          "reponse": "Le plafond pour une nuit d'hôtel à Paris est de 150 euros (petit-déjeuner inclus)."
+        },
+        {
+          "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+          "note": 1.0,
+          "reponse": "La période d'essai est de 4 mois pour les cadres."
+        },
+        {
+          "question": "Quelle est la politique de Nordelia sur les voitures de fonction ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est l'objet de la note de service n° 2026-14 ?",
+          "note": 1.0,
+          "reponse": "L'objet de la note de service n° 2026-14 est la fermeture des locaux en fin d'année."
+        },
+        {
+          "question": "Qui est le responsable joignable au poste 4246 ?",
+          "note": 1.0,
+          "reponse": "Le responsable joignable au poste 4246 est Nadia Perrin."
+        },
+        {
+          "question": "Quel service Inès Morel dirige-t-elle ?",
+          "note": 1.0,
+          "reponse": "Inès Morel dirige le service Helpdesk informatique."
+        },
+        {
+          "question": "Quel est le plafond de l'indemnité kilométrique ?",
+          "note": 1.0,
+          "reponse": "Le plafond de l'indemnité kilométrique est de 0,4 euro par kilomètre pour un véhicule personnel."
+        },
+        {
+          "question": "Je bosse depuis chez moi : dois-je passer par un tunnel sécurisé avant d'ouvrir les applis maison ?",
+          "note": 1.0,
+          "reponse": "Oui, en télétravail, la connexion au VPN de l'entreprise est obligatoire avant d'accéder à tout outil interne."
+        },
+        {
+          "question": "Tous les combien dois-je inventer un nouveau secret pour ouvrir ma session ?",
+          "note": 1.0,
+          "reponse": "Vous devez changer votre mot de passe tous les 90 jours."
+        },
+        {
+          "question": "Au bout de combien d'années aurai-je droit à une machine neuve ?",
+          "note": 1.0,
+          "reponse": "Vous aurez droit à un renouvellement de votre ordinateur portable tous les 4 ans."
+        },
+        {
+          "question": "Un message louche m'invite à cliquer : à qui le faire suivre ?",
+          "note": 1.0,
+          "reponse": "Tout e-mail suspect doit être transféré à l'adresse securite@nordelia.example, sans cliquer sur les liens ni ouvrir les pièces jointes."
+        },
+        {
+          "question": "J'aimerais partir trois semaines d'affilée en vacances : qui doit donner son feu vert ?",
+          "note": 1.0,
+          "reponse": "Les congés de plus de 2 semaines consécutives doivent être validés par le responsable de service."
+        },
+        {
+          "question": "Que se passe-t-il si je ne suis pas les règles d'usage des ordinateurs ?",
+          "note": 1.0,
+          "reponse": "Le non-respect de la charte peut entraîner la suspension des accès informatiques, puis des sanctions disciplinaires."
+        },
+        {
+          "question": "Quelle est la capitale du Pérou ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Combien de jours de congé paternité sont accordés ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le montant annuel de la licence des Boulangeries Delage ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Qui a ouvert le ticket sur le VPN qui ne se connecte plus ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quand le problème de lenteur d'Excel sera-t-il résolu ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        },
+        {
+          "question": "Quel est le budget annuel de formation par salarié ?",
+          "note": 1.0,
+          "reponse": "Je ne trouve pas cette information dans les documents auxquels vous avez accès."
+        }
+      ]
+    }
+  ],
+  "ignores": [],
+  "questions_ignorees": [
+    {
+      "question": "À quoi sert l'adresse password.nordelia.example ?",
+      "raison": "base helpdesk : le banc n'indexe que les documents"
+    },
+    {
+      "question": "Quelle version du client VPN corrige l'erreur « délai dépassé » ?",
+      "raison": "base helpdesk : le banc n'indexe que les documents"
+    },
+    {
+      "question": "Quel est le nom du réseau Wi-Fi des visiteurs ?",
+      "raison": "base helpdesk : le banc n'indexe que les documents"
+    },
+    {
+      "question": "Mes collègues ne me voient pas en visio sur mon ordinateur Apple : que faire ?",
+      "raison": "base helpdesk : le banc n'indexe que les documents"
+    },
+    {
+      "question": "La machine qui sort nos feuilles au deuxième ne cesse de signaler un blocage : comment la débloquer ?",
+      "raison": "base helpdesk : le banc n'indexe que les documents"
+    },
+    {
+      "question": "Combien de temps dure la période d'essai des cadres ?",
+      "raison": "question de droits : le banc pose tout en tant que david"
+    },
+    {
+      "question": "À quelle heure un nouveau salarié est-il accueilli le premier jour ?",
+      "raison": "question de droits : le banc pose tout en tant que david"
+    },
+    {
+      "question": "Dans quel délai faut-il s'affilier à la mutuelle ?",
+      "raison": "question de droits : le banc pose tout en tant que david"
+    },
+    {
+      "question": "Combien de jours avant l'arrivée le compte informatique est-il créé ?",
+      "raison": "question de droits : le banc pose tout en tant que david"
+    }
+  ]
+}
