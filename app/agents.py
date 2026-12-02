@@ -15,6 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Annotated, Any
+from uuid import uuid4
 
 import httpx
 from langchain.agents import create_agent
@@ -50,6 +51,9 @@ JOURS = 7
 # Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
 ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
+# Facultatifs dans un nom : « Garage Lemaire et Fils », « Garage de M. Lemaire », « l'Europe ».
+# « Garage M » n'en souffre pas : à une liaison près, deux noms se retirent mot à mot.
+LIAISONS = frozenset(("et", "de", "du", "des", "d", "la", "le", "les", "l", "m", "mme"))
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
     "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
@@ -123,6 +127,39 @@ def _mots(texte: str) -> list[str]:
     return re.findall(r"\w+", "".join(c for c in sans_accent if not unicodedata.combining(c)))
 
 
+def _debuts(valeur: str) -> list[str]:
+    """Début de chaque mot : « actifs » se reconnaît dans la question pour Actif."""
+    return [mot[: max(4, len(mot) - 2)] for mot in _mots(valeur)]
+
+
+def _utiles(mots: list[str]) -> list[str]:
+    """Les mots d'un nom sans ses liaisons."""
+    return [m for m in mots if m not in LIAISONS]
+
+
+def _sans(mots: list[str], valeur: str, exact: bool) -> list[str]:
+    """Les mots de la question sans la valeur, où qu'elle soit.
+
+    `exact` : mots à la suite ; sinon une liaison peut manquer ou s'ajouter.
+    """
+    debuts = _debuts(valeur if exact else " ".join(_utiles(_mots(valeur))))
+    reste, i = [], 0
+    while i < len(mots):
+        fin, trouves = i, 0
+        while fin < len(mots) and trouves < len(debuts):
+            if mots[fin].startswith(debuts[trouves]):
+                trouves += 1
+            elif exact or not trouves or mots[fin] not in LIAISONS:
+                break
+            fin += 1
+        if debuts and trouves == len(debuts):
+            i = fin
+        else:
+            reste.append(mots[i])
+            i += 1
+    return reste
+
+
 def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
     """Le critère se retrouve-t-il dans la question ? Approximatif : sert à prévenir, pas à filtrer.
 
@@ -131,24 +168,42 @@ def _dans_la_question(critere: str, valeur: str, question: str) -> bool:
     mots = _mots(question)
     if critere == "licence payée":
         return any(mot.startswith(MOTS_LICENCE) for mot in mots)
-    debuts = [mot[: max(4, len(mot) - 2)] for mot in _mots(valeur)]
+    debuts = _debuts(valeur)
     # Un critère sans mot (« * ») n'est jamais dans la question.
     return bool(debuts) and all(any(m.startswith(d) for m in mots) for d in debuts)
 
 
-def _oublies(lignes: list[dict], nom: str, statut: str, question: str) -> list[str]:
-    """« statut = Résilié » : les valeurs de la base présentes dans la question, non appliquées."""
+def _oublies(
+    lignes: list[dict], noms: list[str], statuts: list[str], question: str
+) -> list[str]:
+    """« statut = Résilié » : les valeurs de la base présentes dans la question, non appliquées.
+
+    `noms` et `statuts` : ce que tous les appels ont appliqué, ensemble.
+    """
     oublies = []
-    for critere, colonne, applique in (("nom", COL_NOM, nom), ("statut", COL_STATUT, statut)):
+    for critere, colonne, appliques in (("nom", COL_NOM, noms), ("statut", COL_STATUT, statuts)):
         # Inconnue de la base, la valeur appliquée ne trouve rien : elle ne couvre rien.
-        connue = comparable(applique) in {comparable(ligne[colonne]) for ligne in lignes}
-        mots = set(_mots(applique)) if connue else set()
-        for valeur in dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes):
-            # « Garage Lemaire » n'est pas oublié si « Garage Lemaire Fils » est appliqué.
-            if mots.issuperset(_mots(valeur)):
+        connues = {comparable(ligne[colonne]) for ligne in lignes}
+        couvertes = [a for a in dict.fromkeys(appliques) if comparable(a) in connues]
+        valeurs = list(dict.fromkeys(une_ligne(ligne[colonne]) for ligne in lignes))
+        signalees = []
+        # Les plus longues d'abord : un nom signalé ne signale pas aussi celui qu'il contient.
+        for valeur in sorted(valeurs, key=lambda v: len(_mots(v)), reverse=True):
+            mots = set(_mots(valeur))
+            if any(set(_mots(a)) == mots for a in couvertes):
                 continue
-            if _dans_la_question(critere, valeur, question):
-                oublies.append(f"{critere} = {valeur[:CRITERE_MAX]}")
+            # « Garage Lemaire » n'est oublié, à côté de « Garage Lemaire Fils », que s'il est
+            # encore dans la question une fois ce nom retiré.
+            reste = _mots(question)
+            plus_longues = [v for v in (*couvertes, *signalees) if mots < set(_mots(v))]
+            for autre in sorted(plus_longues, key=lambda v: len(_mots(v)), reverse=True):
+                # Un nom seulement signalé est peut-être une énumération (« Dupont et Martin »).
+                # Deux noms à une liaison près (« Hotel Gare », « Hotel de la Gare ») aussi.
+                exact = autre not in couvertes or _utiles(_mots(autre)) == _utiles(_mots(valeur))
+                reste = _sans(reste, autre, exact)
+            if _dans_la_question(critere, valeur, " ".join(reste)):
+                signalees.append(valeur)
+        oublies += [f"{critere} = {v[:CRITERE_MAX]}" for v in valeurs if v in signalees]
     return oublies
 
 
@@ -194,6 +249,10 @@ class Trace:
     resultats: dict[str, list[str]] = field(default_factory=dict)
     # Agents qui n'ont rien compris, ou répondu sans appeler leur outil.
     echecs: set[str] = field(default_factory=set)
+    # Par appel Clients : lignes de la base, nom et statut appliqués. Jamais dans un message :
+    # le traçage (LangSmith) y verrait toute la base. Le message n'en porte que la clé.
+    lectures: dict[str, tuple[list[dict], str, str]] = field(default_factory=dict)
+    gardees: list[str] = field(default_factory=list)  # clés des appels allés au bout
     verrou: Lock = field(default_factory=Lock, repr=False)
 
     def ajouter(self, nom: str, texte: str) -> None:
@@ -206,12 +265,32 @@ class Trace:
         """
         noms = ("calculer", "documents", "clients", "audit")
         textes = dict.fromkeys(t for nom in noms for t in self.resultats.get(nom, []))
+        oublis = self._oublis()
         utiles = [t for t in textes if t not in (config.NOT_FOUND, config.NOT_UNDERSTOOD)]
         if not utiles and config.NOT_FOUND in textes:
             utiles = [config.NOT_FOUND]
         if utiles:
+            clients = self.resultats.get("clients", [])
+            avant = next((i for i, t in enumerate(utiles) if t in clients), 0)
+            utiles[avant:avant] = oublis
             return "\n\n".join([*utiles, *self._echecs()])
         return next(iter(textes), config.NOT_FOUND)
+
+    def _oublis(self) -> list[str]:
+        """Une phrase si les appels Clients, pris ensemble, ne couvrent pas la question.
+
+        Signalé, pas appliqué : la reconnaissance est approximative.
+        """
+        recherches = [self.lectures[cle] for cle in self.gardees]
+        oublies = ", ".join(_oublies(
+            [ligne for lignes, _, _ in recherches for ligne in lignes],
+            [nom for _, nom, _ in recherches],
+            [statut for _, _, statut in recherches],
+            self.question,
+        ))
+        if not oublies:
+            return []
+        return [f"Attention, critère de la question non appliqué : {oublies}."]
 
     def _echecs(self) -> list[str]:
         """Une phrase par agent en échec sans réponse à montrer, à côté d'un autre résultat."""
@@ -252,10 +331,11 @@ def documents_agent(model, engine: RagEngine, user: User, trace: Trace):
 def clients_agent(model, trace: Trace, notion_client=None):
     """Agent Clients : la base Notion en direct. Le total vient du code, pas du LLM."""
 
-    @tool(return_direct=True)
+    # Artifact : la clé de la lecture, jamais montrée au modèle ; `delegate` dit si elle compte.
+    @tool(return_direct=True, response_format="content_and_artifact")
     def rechercher_clients(
         nom: Texte = "", statut: Texte = "", licence_payee: Texte = ""
-    ) -> str:
+    ) -> tuple[str, str | None]:
         """Liste les clients et le total de leurs montants. Laisser vide un critère non demandé.
 
         nom : nom exact du client. statut : statut exact du client.
@@ -268,9 +348,9 @@ def clients_agent(model, trace: Trace, notion_client=None):
         # Avant ValueError : leur texte technique ne doit pas être affiché.
         except (NotionClientErrorBase, httpx.HTTPError, httpx.InvalidURL,
                 json.JSONDecodeError, UnicodeError):
-            return config.NOTION_DOWN
+            return config.NOTION_DOWN, None
         except ValueError as erreur:
-            return str(erreur)
+            return str(erreur), None
         trace.ajouter_sources([config.SOURCE_CLIENTS])
         # Affichés : un petit modèle ajoute parfois un critère qui n'est pas dans la question.
         criteres = {"nom": nom, "statut": statut, "licence payée": licence_payee}
@@ -279,11 +359,10 @@ def clients_agent(model, trace: Trace, notion_client=None):
             c for c, v in criteres.items() if v and not _dans_la_question(c, v, trace.question)
         )
         alerte = f"Attention, critère absent de la question : {absents}. " if absents else ""
-        oublies = ", ".join(_oublies(lignes, nom, statut, trace.question))
-        if oublies:
-            # Signalés, pas appliqués : la reconnaissance est approximative.
-            texte += f"\nAttention, critère de la question non appliqué : {oublies}."
-        return f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
+        reponse = f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
+        cle = uuid4().hex
+        trace.lectures[cle] = (lignes, nom, statut)
+        return reponse, cle
 
     return _agent(model, [rechercher_clients], config.CLIENTS_PROMPT)
 
@@ -332,6 +411,8 @@ def delegate(nom: str, agent, trace: Trace) -> str:
         return config.NOT_UNDERSTOOD
     appels = [m for m in messages if isinstance(m, ToolMessage)]
     textes = [m.content for m in appels if m.status != "error"]
+    # Seuls les appels gardés comptent : un appel en échec ne couvre pas la question.
+    trace.gardees += [m.artifact for m in appels if m.artifact]
     if not textes:
         trace.echecs.add(nom)
     # Sans résultat d'outil, la réponse serait une invention du modèle.
