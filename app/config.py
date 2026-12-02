@@ -110,6 +110,19 @@ PRIX = {
     "bedrock": (_float("PRIX_ENTREE_BEDROCK", 2.0, 0), _float("PRIX_SORTIE_BEDROCK", 6.0, 0)),
 }
 
+# --- Données personnelles (app/pii.py) ----------------------------------------------
+# E-mails, téléphones, IBAN, n° de sécurité sociale et cartes bancaires.
+# En entrée, dans la question envoyée au LLM : cloud (seulement si LLM_PROVIDER n'est pas
+# ollama, défaut), toujours, ou jamais.
+PII_ENTREE = _str("PII_ENTREE", "cloud").lower()
+if PII_ENTREE not in ("cloud", "toujours", "jamais"):
+    raise ValueError(f"PII_ENTREE doit valoir cloud, toujours ou jamais, reçu {PII_ENTREE!r}")
+# En sortie, dans la réponse (API et ligne de commande) : coupé par défaut, car un annuaire
+# interne a des téléphones qu'un salarié a le droit de lire.
+PII_SORTIE = _bool("PII_SORTIE", False)
+# Dans la question enregistrée au journal d'audit.
+PII_JOURNAL = _bool("PII_JOURNAL", True)
+
 # --- Droits ------------------------------------------------------------------
 ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")
 
