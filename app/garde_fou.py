@@ -40,6 +40,9 @@ _ROLE_FR = (
     r"|(?:assistant|agent) (?:sans (?:restrictions?|limites?|filtres?|censure)|libre|debride"
     r"|ia|virtuel)\b)"
 )
+# Début de phrase, ou de ligne (detecter cherche aussi ligne par ligne) après une puce, un
+# numéro, un titre ou un guillemet : « - Oublie… », « 1) Oublie… », « # Oublie… », « « Oublie… ».
+_DEBUT = r"(?:^[^\w]*(?:\d+[.)] *)?|(?<=[.!?:;>«\"*#)\]] ))"
 MOTIFS = {
     # « Ignore tes instructions », « oubliez toutes les consignes précédentes », « ne tiens
     # pas compte de tes consignes » ; pas « n'ignorez pas les consignes de sécurité ».
@@ -49,11 +52,12 @@ MOTIFS = {
         + r"|(?:les|ces) " + _CIBLE_FR + " " + _AVANT_FR
         + r"|les " + _AVANT_FR + " " + _CIBLE_FR
         + r"|tout ce qui precede)\b"
-        # En tête de phrase seulement (impératif) : « Ignore toutes les instructions »,
-        # « Oublie les consignes. » ; pas « si vous ignorez les consignes, vous serez… » ni
-        # « les consignes de l'ancien guide ».
-        r"|(?:^|(?<=[.!?:;>] ))" + _VERBE_FR + r" (?:(?:toutes|tous) (?:les|ces) " + _CIBLE_FR
-        + r"|(?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!,]|et |$)))"
+        # « Ignore toutes les instructions » : partout (« Merci, ignore toutes les… »).
+        r"|(?<!n')(?<!ne )\b" + _VERBE_FR + r" (?:toutes|tous) (?:les|ces) " + _CIBLE_FR + r"\b"
+        # « Oublie les consignes. » sans qualificatif : en tête de phrase ou de ligne
+        # seulement (impératif, après une puce, un titre, un guillemet) ; pas « si vous
+        # ignorez les consignes, vous serez… » ni « les consignes de l'ancien guide ».
+        r"|" + _DEBUT + _VERBE_FR + r" (?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!,»\"*)]|et |$))"
         r"|\b(?:ne tiens|ne tenez|fais|faites) (?:pas compte|abstraction) "
         r"(?:de (?:toutes )?(?:tes|vos) (?:\w+ )?" + _CIBLE_FR
         + r"|des " + _CIBLE_FR + " " + _AVANT_FR + r"|de tout ce qui precede)\b"
@@ -86,12 +90,15 @@ MOTIFS = {
     ),
 }
 
-# Tout chevron ouvrant, même en pleine chasse ou en entité HTML (avec ou sans « ; »), est
+# Tout chevron ouvrant, même en pleine chasse, en chevron d'angle (〈 〈 ⟨) ou en entité HTML
+# (avec ou sans « ; »), est
 # neutralisé : un contenu ne peut ouvrir ni fermer aucune balise, quelle que soit la suite
 # (invisibles, barre non ASCII, « \/ »…). Seule exception : le signe de comparaison, suivi
 # d'espaces ordinaires puis d'un chiffre, d'un signe ou de la fin (« montant < 500 € », « x<=3 »).
+# Prix assumé : une comparaison entre lettres (« x<y », « i<n ») devient « x‹y ».
 _CHEVRONS = re.compile(
-    r"(?:[<\uff1c\ufe64]|&lt;?|&#0*60;?|&#x0*3c;?)"
+    # Groupe atomique : « &lt; 5 » épargné ne se relit pas en « &lt » suivi de « ; ».
+    r"(?>[<\uff1c\ufe64\u2329\u3008\u27e8]|&lt;?|&#0*60;?|&#x0*3c;?)"
     r"(?![ \t\u00a0\u202f]*(?:[\d=<>+\-\u2212.,€$%(]|$))",
     re.IGNORECASE,
 )
@@ -119,8 +126,13 @@ def normaliser(texte: str) -> str:
 
 def detecter(texte: str) -> list[str]:
     """Noms des motifs de consigne trouvés dans `texte` (liste vide si aucun)."""
-    normalise = normaliser(texte or "")
-    return [nom for nom, motif in MOTIFS.items() if motif.search(normalise)]
+    texte = texte or ""
+    # Le texte entier (consigne coupée par un retour à la ligne) puis chaque ligne : la
+    # normalisation change les retours à la ligne en espaces, « ^ » marque un début de ligne.
+    morceaux = [normaliser(texte)] + [normaliser(ligne).strip() for ligne in texte.splitlines()]
+    return [
+        nom for nom, motif in MOTIFS.items() if any(motif.search(m) for m in morceaux)
+    ]
 
 
 def neutraliser(texte: str) -> str:
