@@ -235,15 +235,39 @@ def _occurrences(mots: list[str], valeur: str) -> list[tuple[int, int]]:
     ]
 
 
-def _qualifie(mots: list[str], nom: str, statut: str) -> bool:
-    """Le statut porte-t-il sur le nom ? Oui si, quelque part, rien ne les sépare d'un « et ».
+def _conjonctions(question: str, mots: list[str]) -> list[bool]:
+    """Pour chaque mot, est-ce « et » ou « ou » ? Lu avec ses accents : « où » n'en est pas."""
+    bruts = re.findall(r"\w+", unicodedata.normalize("NFC", question.casefold()))
+    return [m in CONJONCTIONS for m in (bruts if len(bruts) == len(mots) else mots)]
+
+
+def _qualifie(question: str, nom: str, statut: str, autres: dict[str, list[str]]) -> bool:
+    """Le statut porte-t-il sur le nom ? Oui si, quelque part, aucun « et » ni « ou » ne les
+    sépare. `autres` : les autres noms et statuts appliqués.
 
     « Garage Lemaire est-il résilié ? » : oui. « Garage Lemaire et les résiliés ? » : non.
+    Une énumération ne sépare pas : dans « Garage Lemaire et Cabinet Vasseur sont-ils
+    résiliés ? », le « et » entre les deux noms ne coupe pas Garage Lemaire du statut.
     """
+    mots = _mots(question)
+    conjonction = _conjonctions(question, mots)
     for debut_n, fin_n in _occurrences(mots, nom):
         for debut_s, fin_s in _occurrences(mots, statut):
-            entre = mots[fin_n:debut_s] if fin_n <= debut_s else mots[fin_s:debut_n]
-            if not CONJONCTIONS.intersection(entre):
+            if fin_n <= debut_s:
+                debut, fin, gauche = fin_n, debut_s, "nom"
+            elif fin_s <= debut_n:
+                debut, fin, gauche = fin_s, debut_n, "statut"
+            else:
+                continue  # statut écrit dans le nom (« Garage Actif ») : pas demandé là
+            ignores = set()
+            for critere, valeurs in autres.items():
+                for valeur in valeurs:
+                    for a, b in _occurrences(mots, valeur):
+                        if debut <= a and b <= fin:
+                            ignores.update(range(a, b))
+                            # La conjonction qui l'énumère avec son semblable de la paire.
+                            ignores.add(a - 1 if critere == gauche else b)
+            if not any(conjonction[i] for i in range(debut, fin) if i not in ignores):
                 return True
     return False
 
@@ -258,12 +282,18 @@ def _separes(lignes: list[dict], appels: list[tuple[str, str]], question: str) -
     ensemble = {(comparable(n), comparable(s)) for n, s in appels}
     seuls_noms = dict.fromkeys(comparable(n) for n, _ in appels if comparable(n) in noms)
     seuls_statuts = dict.fromkeys(comparable(s) for _, s in appels if comparable(s) in statuts)
-    mots = _mots(question)
-    return [
-        f"nom = {noms[n][:CRITERE_MAX]} et statut = {statuts[s][:CRITERE_MAX]}"
-        for n in seuls_noms for s in seuls_statuts
-        if (n, s) not in ensemble and _qualifie(mots, noms[n], statuts[s])
-    ]
+    separes = []
+    for n in seuls_noms:
+        for s in seuls_statuts:
+            autres = {
+                "nom": [noms[a] for a in seuls_noms if a != n],
+                "statut": [statuts[a] for a in seuls_statuts if a != s],
+            }
+            if (n, s) not in ensemble and _qualifie(question, noms[n], statuts[s], autres):
+                separes.append(
+                    f"nom = {noms[n][:CRITERE_MAX]} et statut = {statuts[s][:CRITERE_MAX]}"
+                )
+    return separes
 
 
 def _calculer(noeud):
@@ -316,13 +346,25 @@ class Trace:
     gardees: list[str] = field(default_factory=list)  # clés des appels allés au bout
     verrou: Lock = field(default_factory=Lock, repr=False)
     verrou_notion: Lock = field(default_factory=Lock, repr=False)
+    # Lectures en échec, et la dernière erreur : un appel qui attendait pendant une panne
+    # reçoit la même erreur, sans relire.
+    pannes: int = 0
+    panne: Exception | None = field(default=None, repr=False)
 
     def lire_clients(self, notion_client=None) -> list[dict]:
         """La base clients, lue au premier appel ; les appels suivants, même parallèles, la
-        reprennent. Une lecture en échec n'est pas gardée : l'appel suivant réessaie."""
+        reprennent. Une lecture en échec n'est pas gardée : un appel arrivé après réessaie."""
+        pannes = self.pannes
         with self.verrou_notion:
             if self.base is None:
-                self.base = fetch_clients(notion_client)
+                if self.pannes != pannes:  # en panne pendant qu'on attendait
+                    raise self.panne
+                try:
+                    self.base = fetch_clients(notion_client)
+                except Exception as erreur:
+                    self.pannes += 1
+                    self.panne = erreur
+                    raise
             return self.base
 
     def ajouter(self, nom: str, texte: str) -> None:

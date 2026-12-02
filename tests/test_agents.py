@@ -21,7 +21,7 @@ from app.access import User, get_user
 from app.agents import Orchestrator, Trace
 from app.audit import JOURNAL, AuditLog
 from app.rag import Answer
-from tests.test_clients import IMPAYES, FakeNotion
+from tests.test_clients import IMPAYES, FakeNotion, propriete
 
 QUESTION = "Quels clients n'ont pas payé leur licence, été compris ?"
 
@@ -953,7 +953,12 @@ def alertes_de(texte):
      [f"{SEPARES} : nom = Garage Lemaire et statut = Résilié."]),
     ("Garage Lemaire et Cabinet Vasseur sont-ils résiliés ?",
      [{"nom": "Garage Lemaire"}, {"nom": "Cabinet Vasseur"}, {"statut": "Résilié"}],
-     [f"{SEPARES} : nom = Cabinet Vasseur et statut = Résilié."]),
+     [f"{SEPARES} : nom = Garage Lemaire et statut = Résilié, "
+      "nom = Cabinet Vasseur et statut = Résilié."]),
+    ("Garage Lemaire est-il actif ou résilié ?",
+     [{"nom": "Garage Lemaire"}, {"statut": "Actif"}, {"statut": "Résilié"}],
+     [f"{SEPARES} : nom = Garage Lemaire et statut = Actif, "
+      "nom = Garage Lemaire et statut = Résilié."]),
     # Sans régression : deux demandes, l'union est la bonne réponse.
     ("Les actifs et les résiliés ?", [{"statut": "Actif"}, {"statut": "Résilié"}], []),
     ("Garage Lemaire et les résiliés ?", [{"nom": "Garage Lemaire"}, {"statut": "Résilié"}], []),
@@ -987,9 +992,19 @@ def test_intersection_jamais_cherchee(audit, question, criteres, attendues, dele
     # Rien n'est signalé si l'un des deux n'est pas dans la question.
     ("Garage Lemaire ?", False),
     ("Les résiliés ?", False),
+    # Une énumération ne sépare pas le nom du statut.
+    ("Garage Lemaire et Cabinet Vasseur sont-ils résiliés ?", True),
+    ("Les résiliés : Cabinet Vasseur et Garage Lemaire ?", True),
+    ("Garage Lemaire est-il actif ou résilié ?", True),
+    ("Garage Lemaire et Cabinet Vasseur, et les résiliés ?", False),
+    # « où » n'est pas « ou ».
+    ("Garage Lemaire, on en est où : résilié ?", True),
+    # Limite connue, figée : « puis » ne sépare pas (une alerte de trop).
+    ("Garage Lemaire, puis les résiliés ?", True),
 ])
 def test_statut_qui_porte_sur_le_nom(question, attendu):
-    assert agents._qualifie(agents._mots(question), "Garage Lemaire", "Résilié") is attendu
+    autres = {"nom": ["Cabinet Vasseur"], "statut": ["Actif"]}
+    assert agents._qualifie(question, "Garage Lemaire", "Résilié", autres) is attendu
 
 
 @pytest.mark.parametrize(("noms", "question", "oublies"), [
@@ -1064,3 +1079,76 @@ def test_lecture_parallele_une_seule_fois():
     for fil in fils:
         fil.join(5)
     assert ouverte.is_set() and notion.requetes == 3 and len(trace.base) == 8
+
+
+def test_statut_dans_le_nom():
+    """« Garage Actif » contient le statut Actif : ce n'est pas lui qui est demandé."""
+    lignes = [{"Client": "Garage Actif", "Statut": "Résilié"},
+              {"Client": "Cabinet", "Statut": "Actif"}]
+    appels = [("Garage Actif", ""), ("", "Actif")]
+    assert agents._separes(lignes, appels, "Garage Actif et les actifs ?") == []
+    assert agents._separes(lignes, appels, "Garage Actif est-il actif ?") == [
+        "nom = Garage Actif et statut = Actif"
+    ]
+
+
+@pytest.mark.parametrize(("couvertes", "attendu"), [
+    (["Dupont", "Martin"], True),
+    # Un seul nom court ne compose pas le long : « Hotel Gare » n'est pas « Hotel de la Gare ».
+    (["Hotel Gare"], False),
+    (["Dupont"], False),
+])
+def test_nom_compose(couvertes, attendu):
+    valeur = "Hotel de la Gare" if couvertes == ["Hotel Gare"] else "Dupont Martin"
+    assert agents._compose(valeur, couvertes) is attendu
+
+
+def test_dupont_et_martin_de_bout_en_bout(audit):
+    notion = FakeNotion()
+    notion.lignes = [
+        {"properties": {"Client": propriete("title", nom), "Statut": propriete("select", "Actif"),
+                        "Licence payée": propriete("checkbox", "Yes"),
+                        "Montant annuel (€)": propriete("number", "100")}}
+        for nom in ("Dupont", "Martin", "Dupont Martin")
+    ]
+    orch = orchestrateur(
+        "chloe", audit, appel("agent_clients"),
+        ensemble(appel("rechercher_clients", nom="Dupont"),
+                 appel("rechercher_clients", nom="Martin")),
+        notion=notion,
+    )
+    texte = orch.ask("Dupont et Martin ?").text
+    assert alertes_de(texte) == [] and texte.count("1 client(s) trouvé(s)") == 2
+    assert notion.requetes == 1
+
+
+def test_panne_parallele_une_seule_lecture():
+    """Trois appels pendant une panne lente : une seule lecture, la même erreur pour tous."""
+    notion = FakeNotion()
+    debut = threading.Event()
+
+    def panne(*args, **kwargs):
+        notion.requetes += 1
+        debut.set()
+        time.sleep(0.1)
+        raise httpx.ConnectError("panne")
+
+    notion.data_sources = SimpleNamespace(query=panne)
+    trace = Trace()
+    erreurs = []
+
+    def appel_client():
+        try:
+            trace.lire_clients(notion)
+        except httpx.ConnectError as erreur:
+            erreurs.append(erreur)
+
+    premier = threading.Thread(target=appel_client)
+    premier.start()
+    debut.wait(5)
+    autres = [threading.Thread(target=appel_client) for _ in range(2)]
+    for fil in autres:
+        fil.start()
+    for fil in (premier, *autres):
+        fil.join(5)
+    assert len(erreurs) == 3 and notion.requetes == 1
