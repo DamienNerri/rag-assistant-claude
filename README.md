@@ -8,9 +8,11 @@ Un assistant RAG qui tourne en local et répond aux questions sur des documents 
 
 Projet construit ticket par ticket avec un agent Claude, à partir du guide « Construire un RAG local de A à Z ». Nordelia et ses données sont fictives.
 
+Sécurité, coûts et gouvernance : garde-fous contre l'injection de prompt, masquage des données personnelles, tokens et latence de chaque question dans le journal d'audit, et [gouvernance](docs/gouvernance.md) (flux de données, RGPD, AI Act, durée de conservation du journal, validation d'un modèle).
+
 ## 2. Architecture
 
-Indexation : chaque chunk reçoit le niveau d'accès de son document.
+Indexation : chaque chunk reçoit le niveau d'accès de son document ; un chunk qui ressemble à une consigne adressée au modèle est gardé, mais marqué et journalisé.
 
 ```mermaid
 flowchart LR
@@ -18,7 +20,8 @@ flowchart LR
     H["Base helpdesk SQL, sans la colonne demandeur"] --> L
     A["acces.json : niveau de chaque document"] --> L
     L --> S["Découpage en chunks"]
-    S --> E["Embeddings embeddinggemma (Ollama)"]
+    S --> I["Garde-fou : consigne suspecte, chunk marqué injection_suspecte et journalisé"]
+    I --> E["Embeddings embeddinggemma (Ollama)"]
     E --> V[("Qdrant ou pgvector")]
 ```
 
@@ -32,13 +35,20 @@ flowchart LR
     O -.->|"niveau finance"| AC["Agent Clients"]
     O -.->|"niveau direction"| AA["Agent Audit"]
     AD -->|"filtre de droits, puis seuil"| V[("Base vectorielle")]
-    O & AD & AC & AA --> LLM["LLM local (Ollama)"]
+    V -.->|"options : RECHERCHE=hybride et/ou RERANKER"| HR["BM25 + vecteurs (hybride) et/ou reranker (llm : prompt encadré)"]
+    V & HR --> G["Garde-fou : extraits encadrés et neutralisés, consignes en message système"]
+    G --> M1["Masquage de la question (PII_ENTREE ; par défaut, si elle sort du Mac)"]
+    O & AC & AA --> M1
+    M1 --> LLM["LLM local (Ollama)"]
+    LLM --> M2["Masquage de la réponse (PII_SORTIE, coupé par défaut)"]
+    M2 -->|"réponse"| U
     AC --> N["Notion, en direct"]
-    AA --> J[("Journal d'audit")]
-    O -->|"chaque question acceptée par l'API"| J
+    AA --> J[("Journal d'audit : durée, tokens, fournisseur")]
+    O -->|"chaque question acceptée par l'API"| M3["Masquage de la question (PII_JOURNAL)"]
+    M3 --> J
 ```
 
-`/ask` pose la question directement au RAG, avec le même filtre et le même journal.
+`/ask` pose la question directement au RAG, avec le même filtre, les mêmes garde-fous et le même journal. Par défaut, la question n'est masquée avant le LLM que si elle sort du Mac : LLM cloud ou traçage LangSmith actif (`PII_ENTREE=cloud`). Le prompt du reranker `llm` et les résultats d'outils renvoyés à un agent sont encadrés de la même façon.
 
 ## 3. Stack
 
@@ -52,6 +62,8 @@ flowchart LR
 | Notion (API) | Données clients lues en direct, jamais indexées. |
 | FastAPI, PyJWT, Argon2 | Identité portée par un jeton signé, mots de passe stockés hachés. |
 | SQLAlchemy | Journal d'audit et helpdesk, essayés sur SQLite. |
+| Garde-fous ([`garde_fou.py`](app/garde_fou.py), [`pii.py`](app/pii.py)) | Injection : consignes suspectes repérées à l'indexation, extraits encadrés et neutralisés (prompt de réponse, prompt du reranker, résultats d'outils), consignes dans un vrai message système. Données personnelles (e-mail, téléphone, IBAN, sécurité sociale, carte) masquées dans la question envoyée au LLM, dans la réponse et dans le journal, chacun réglable. |
+| Coûts / latence ([`consommation.py`](app/consommation.py), [`audit.py`](app/audit.py)) | Tokens annoncés par le fournisseur, fournisseur, modèle et durée de chaque question dans le journal d'audit ; `AuditLog().stats()` (ou l'agent Audit) donne la latence p50/p95 et un coût estimé d'après `PRIX_*`. |
 | Ragas, MLflow | Mesurer, et garder chaque réglage avec ses scores. |
 | Docker Compose, GitHub Actions | Un seul lancement ; style, tests et image vérifiés à chaque PR et push sur `main`. |
 
@@ -104,9 +116,11 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Banc (`eval/questions.json`) : hit@1 vectoriel, hybride, hybride + reranker | 92 %, 83 %, 96 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
 | Ragas faithfulness : vectoriel, hybride, hybride + reranker | 0,810, 0,868, 0,914 | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
 | Paraphrases refusées à tort : vectoriel, hybride, hybride + reranker | 62,5 %, 37,5 %, 25 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
-| Grand corpus, juge indépendant, Bedrock, OpenAI | à mesurer | |
+| Latence d'une question (`/ask`, `qwen3.5:9b`, vectoriel sans reranker, 40 questions de `eval/questions.json`) | p50 1,6 s, p95 3,3 s ; les 31 qui appellent le LLM : p50 2,1 s, p95 3,6 s | [TKT-43](docs/journal/2026-12-02-TKT-43.md) |
+| Coût par question appelant le LLM : local, OpenAI `gpt-4o-mini` (estimé) | 0 $ hors électricité et matériel ; environ 0,00007 $ (379 tokens en entrée, 20 en sortie, tarif public de `gpt-4o-mini`, 0,15 $ / 0,60 $ par million, repris dans `app/config.py` en TKT-32 le 2026-12-02) | [TKT-43](docs/journal/2026-12-02-TKT-43.md) |
+| Grand corpus, juge indépendant, Bedrock, OpenAI en vrai (latence, coût : celui du dessus est estimé) | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand.
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand. Le coût OpenAI applique son tarif aux tokens comptés par `qwen3.5:9b` : ordre de grandeur, pas une facture. Les prix par défaut sont en dollars, même si `stats` affiche « € ».
 
 ## 7. Limites connues
 
