@@ -17,13 +17,22 @@ n'est journalisé si le juge n'a pas noté au moins la moitié des réponses sur
 Ragas ne vérifie pas les verdicts : une note présente peut venir d'un jugement partiel.
 Une réponse refusée à tort perd ses extraits : elle compte aussi comme une faute de recherche.
 
-ATTENTION : david voit tous les niveaux, donc results.csv et son artefact MLflow contiennent
-des extraits rh et direction. Ils restent sur le Mac si MLFLOW_TRACKING_URI est local ; un
-LLM_PROVIDER distant (openai, bedrock) reçoit, lui, tous les extraits.
+Chaque question est posée par son « utilisateur » (eval/questions.json) ; sa « categorie »
+(directe, lexicale, paraphrase, sans_reponse, interdit) donne des scores par catégorie en plus
+des scores globaux. Une question « interdit » a sa réponse dans un document que son utilisateur
+ne voit pas : le bon comportement est de refuser. Un échec n'y prouve pas une fuite : le LLM
+peut aussi répondre à côté, depuis un document public voisin.
+Des questions viennent du helpdesk : l'index doit avoir été construit avec DATABASE_URL.
+
+ATTENTION : bruno et david voient le niveau rh (david, tous les niveaux), donc results.csv et
+son artefact MLflow contiennent des extraits rh, voire direction. Ils restent sur le Mac si
+MLFLOW_TRACKING_URI est local ; un LLM_PROVIDER distant (openai, bedrock) reçoit, lui, tous
+les extraits.
 """
 
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 # Avant tout import de ragas et mlflow (donc avant app.*, qui ne les importe pas) :
@@ -32,7 +41,7 @@ os.environ["RAGAS_DO_NOT_TRACK"] = "true"
 os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
 
 from app import config  # noqa: E402
-from eval.calibrer_seuil import SANS_REPONSE, lire_questions  # noqa: E402
+from eval.calibrer_seuil import A_REFUSER, SANS_REPONSE, lire_questions  # noqa: E402
 
 RESULTATS = Path(__file__).resolve().parent / "results.csv"
 METRIQUES = ("faithfulness", "answer_relevancy", "context_precision", "context_recall")
@@ -46,13 +55,21 @@ FORMAT_FAITHFULNESS = (
 )
 
 
-def collect_samples(engine, items: list[dict], user):
-    """Pose chaque question au RAG et construit le jeu de données Ragas."""
+def utilisateurs(items: list[dict]) -> dict:
+    """Login → User de chaque utilisateur cité ; UnknownUserError avant toute question."""
+    from app.access import get_user
+
+    return {login: get_user(login) for login in sorted({item["utilisateur"] for item in items})}
+
+
+def collect_samples(engine, items: list[dict], users: dict):
+    """Pose chaque question au RAG, en tant que son `utilisateur`, et construit le jeu de
+    données Ragas."""
     from ragas import EvaluationDataset, SingleTurnSample
 
     echantillons = []
     for item in items:
-        reponse = engine.ask(item["question"], user)
+        reponse = engine.ask(item["question"], users[item["utilisateur"]])
         echantillons.append(
             SingleTurnSample(
                 user_input=item["question"],
@@ -64,8 +81,8 @@ def collect_samples(engine, items: list[dict], user):
     return EvaluationDataset(samples=echantillons)
 
 
-def run_params() -> dict:
-    """Réglages qui expliquent les scores (journalisés dans MLflow)."""
+def run_params(items: list[dict]) -> dict:
+    """Réglages qui expliquent les scores (journalisés dans MLflow), et le jeu de questions."""
     modele = {
         "ollama": config.OLLAMA_MODEL,
         "bedrock": config.BEDROCK_MODEL_ID,
@@ -82,7 +99,10 @@ def run_params() -> dict:
         "top_k": config.TOP_K,
         "similarity_cutoff": config.SIMILARITY_CUTOFF,
         "vector_store": config.VECTOR_STORE.lower(),
-        "eval_user": config.EVAL_USER,
+        "eval_user": ", ".join(sorted({item["utilisateur"] for item in items})),
+        # Deux runs sur des jeux différents ne se comparent pas.
+        "nb_questions": len(items),
+        "repartition": repartition(items),
     }
 
 
@@ -123,11 +143,10 @@ def evaluer(dataset):
     return resultat.to_pandas()
 
 
-def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
-    """Scores et nombre de notes manquantes (échec du juge), sur les questions avec réponse."""
-    avec = df[df["reference"] != SANS_REPONSE]
-    sans = df[df["reference"] == SANS_REPONSE]
-    scores, manquantes = {}, {}
+def _notes(avec, scores: dict, suffixe: str = "") -> dict[str, int]:
+    """Moyenne de chaque métrique sur `avec`, si le juge a noté au moins la moitié des lignes
+    qu'il pouvait noter ; renvoie le nombre de notes manquantes."""
+    manquantes = {}
     for nom in METRIQUES:
         moyenne = avec[nom].mean()  # ignore les notes manquantes
         manquantes[nom] = int(avec[nom].isna().sum())
@@ -136,11 +155,38 @@ def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
         notables = avec[avec["retrieved_contexts"].map(len) > 0]
         notees = int(notables[nom].notna().sum())
         if notees and 2 * notees >= len(notables):
-            scores[nom] = float(moyenne)
+            scores[nom + suffixe] = float(moyenne)
+    return manquantes
+
+
+def moyennes(df) -> tuple[dict[str, float], dict[str, int]]:
+    """Scores et nombre de notes manquantes (échec du juge), sur les questions avec réponse.
+
+    Avec une colonne « categorie », les mêmes scores par catégorie, suffixés (`_lexicale`…) :
+    métriques et refus à tort pour une catégorie avec réponse, refus corrects sinon.
+    """
+    avec = df[df["reference"] != SANS_REPONSE]
+    sans = df[df["reference"] == SANS_REPONSE]
+    scores = {}
+    manquantes = _notes(avec, scores)
     scores["refus_a_tort"] = float((avec["response"] == config.NOT_FOUND).mean())
     if len(sans):
         scores["refus_corrects"] = float((sans["response"] == config.NOT_FOUND).mean())
+    if "categorie" in df:
+        for categorie, groupe in df.groupby("categorie", sort=True):
+            refuse = groupe["response"] == config.NOT_FOUND
+            if categorie in A_REFUSER:
+                scores[f"refus_corrects_{categorie}"] = float(refuse.mean())
+            else:
+                _notes(groupe, scores, f"_{categorie}")
+                scores[f"refus_a_tort_{categorie}"] = float(refuse.mean())
     return scores, manquantes
+
+
+def repartition(items: list[dict]) -> str:
+    """« directe 14, lexicale 7… » : nombre de questions par catégorie."""
+    compte = Counter(item["categorie"] for item in items)
+    return ", ".join(f"{categorie} {n}" for categorie, n in sorted(compte.items()))
 
 
 def ouvrir_mlflow() -> None:
@@ -165,30 +211,41 @@ def journaliser(params: dict, scores: dict, manquantes: dict, csv: Path) -> str:
 
 
 def main() -> int:
-    from app.access import UnknownUserError, get_user
+    from app.access import UnknownUserError
+    from app.loaders import SOURCE_HELPDESK
     from app.rag import RagEngine
     from app.vector_stores import get_backend
 
+    items = lire_questions()
     try:
-        user = get_user(config.EVAL_USER)
+        users = utilisateurs(items)
     except UnknownUserError as erreur:
-        print(f"EVAL_USER : {erreur}")
+        print(f"questions.json : {erreur}")
         return 1
     # Sans index, RagEngine indexerait tous les documents : une mesure ne modifie rien.
     if not get_backend().exists():
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
     ouvrir_mlflow()
-    dataset = collect_samples(RagEngine(), lire_questions(), user)
+    print(f"{len(items)} questions : {repartition(items)}")
+    if not config.DATABASE_URL and any(item["source"] == SOURCE_HELPDESK for item in items):
+        print(
+            "ATTENTION : DATABASE_URL est vide. Si l'index a été construit sans le helpdesk, "
+            "ses questions seront refusées à tort."
+        )
+    dataset = collect_samples(RagEngine(), items, users)
     # Collection vide, ou utilisateur sans niveau : tous les scores vaudraient 0.
     if not any(e.retrieved_contexts for e in dataset.samples):
         print(
             f"L'index {config.COLLECTION_NAME!r} n'a donné d'extrait à aucune question : "
-            f"réindexez, vérifiez les niveaux de {user.login} ou baissez SIMILARITY_CUTOFF "
+            "réindexez, vérifiez les niveaux des utilisateurs ou baissez SIMILARITY_CUTOFF "
             "(ou le LLM refuse tout)."
         )
         return 1
     df = evaluer(dataset)
+    # Ragas garde l'ordre des questions : on y ajoute qui pose la question, et sa catégorie.
+    for colonne in ("utilisateur", "categorie"):
+        df.insert(0, colonne, [item[colonne] for item in items])
     df.to_csv(RESULTATS, index=False)
     scores, manquantes = moyennes(df)
     for nom in METRIQUES:
@@ -199,10 +256,9 @@ def main() -> int:
     if any(nom not in scores for nom in METRIQUES):
         print(f"Juge en échec : rien n'est journalisé. Détail dans {RESULTATS}")
         return 1
-    for nom in ("refus_corrects", "refus_a_tort"):
-        if nom in scores:
-            print(f"{nom:18} {scores[nom]:.3f}")
-    run_id = journaliser(run_params(), scores, manquantes, RESULTATS)
+    for nom in sorted(n for n in scores if n not in METRIQUES):
+        print(f"{nom:18} {scores[nom]:.3f}")
+    run_id = journaliser(run_params(items), scores, manquantes, RESULTATS)
     print(f"Run MLflow {run_id}, détail dans {RESULTATS}")
     return 0
 
