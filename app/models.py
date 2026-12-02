@@ -22,6 +22,17 @@ def _fournisseur() -> str:
     return fournisseur
 
 
+def fournisseur_et_modele() -> tuple[str, str]:
+    """(« ollama », « qwen3.5:9b ») : ce qui répond aux questions, pour le journal."""
+    fournisseur = _fournisseur()
+    modele = {
+        "ollama": config.OLLAMA_MODEL,
+        "bedrock": config.BEDROCK_MODEL_ID,
+        "openai": config.OPENAI_MODEL,
+    }[fournisseur]
+    return fournisseur, modele
+
+
 def get_llm():
     """LLM au format LlamaIndex, utilisé par le moteur RAG."""
     fournisseur = _fournisseur()

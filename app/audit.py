@@ -5,10 +5,22 @@ LLM n'est jamais du SQL : c'est au plus une valeur comparée, ou liée comme par
 """
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, Table, Text, create_engine, select
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    create_engine,
+    inspect,
+    select,
+    text,
+)
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from app import config
@@ -27,6 +39,11 @@ JOURNAL = Table(
     Column("agents", Text, nullable=False),  # listes JSON
     Column("sources", Text, nullable=False),
     Column("duree_ms", Integer, nullable=False),
+    # Ajoutées par TKT-32 : NULL pour les entrées plus anciennes, ou sans usage annoncé.
+    Column("tokens_entree", Integer),
+    Column("tokens_sortie", Integer),
+    Column("fournisseur", Text),
+    Column("modele", Text),
 )
 
 # À part : ces lignes ne comptent pas dans les statistiques des questions.
@@ -92,9 +109,41 @@ class AuditLog:
                 connexion.execute(CreateTable(table, if_not_exists=True))
                 for index in table.indexes:
                     connexion.execute(CreateIndex(index, if_not_exists=True))
+        self._ajouter_colonnes()
 
-    def record(self, login: str, question: str, agents, sources, duree_ms: float) -> None:
-        """Ajoute une question, avec les agents réellement appelés et les sources utilisées."""
+    def _colonnes(self) -> set[str]:
+        with self.engine.connect() as connexion:
+            return {colonne["name"] for colonne in inspect(connexion).get_columns("journal")}
+
+    def _ajouter_colonnes(self) -> None:
+        """Base créée avant une colonne : on l'ajoute, vide. Rien n'est supprimé ni réécrit."""
+        presentes = self._colonnes()
+        for colonne in JOURNAL.columns:
+            if colonne.name in presentes:
+                continue
+            if not colonne.nullable or colonne.default is not None:
+                # Une colonne obligatoire ne s'ajoute pas à une base qui a déjà des lignes.
+                raise RuntimeError(f"Journal d'audit : la colonne {colonne.name} manque.")
+            # Noms et types viennent de JOURNAL, jamais de l'extérieur.
+            nom = self.engine.dialect.identifier_preparer.quote(colonne.name)
+            type_ = colonne.type.compile(self.engine.dialect)
+            try:
+                ajout = f"ALTER TABLE journal ADD COLUMN {nom} {type_}"
+                with self.engine.begin() as connexion:
+                    connexion.execute(text(ajout))
+            except DBAPIError:
+                if colonne.name not in self._colonnes():  # pas ajoutée par un autre processus
+                    raise
+
+    def record(
+        self, login: str, question: str, agents, sources, duree_ms: float,
+        tokens_entree: int | None = None, tokens_sortie: int | None = None,
+        fournisseur: str | None = None, modele: str | None = None,
+    ) -> None:
+        """Ajoute une question, avec les agents réellement appelés et les sources utilisées.
+
+        Tokens : None si aucun appel de LLM n'a annoncé son usage.
+        """
         with self.engine.begin() as connexion:
             connexion.execute(JOURNAL.insert().values(
                 horodatage=_maintenant(),
@@ -103,6 +152,10 @@ class AuditLog:
                 agents=_liste([_nom_agent(a) for a in _elements(agents)]),
                 sources=_liste(_elements(sources)),
                 duree_ms=round(duree_ms),
+                tokens_entree=tokens_entree,
+                tokens_sortie=tokens_sortie,
+                fournisseur=None if fournisseur is None else _texte(fournisseur),
+                modele=None if modele is None else _texte(modele),
             ))
 
     def record_echec(self, login: str, adresse: str, motif: str) -> None:
@@ -126,7 +179,7 @@ class AuditLog:
             return connexion.execute(requete).all()
 
     def stats(self, jours: int = 7) -> str:
-        """Nombre de questions, par utilisateur et par agent."""
+        """Nombre de questions, par utilisateur et par agent ; latence ; tokens et coût."""
         jours = _valider_jours(jours)
         entrees = self._entrees(jours)
         if not entrees:
@@ -138,6 +191,8 @@ class AuditLog:
             f"{len(entrees)} question(s) sur les {jours} derniers jours",
             f"Par utilisateur : {_compte(utilisateurs)}",
             f"Par agent : {_compte(agents) or 'aucun agent appelé'}",
+            _latence(entrees),
+            f"Par fournisseur : {_par_fournisseur(entrees)}",
         ])
 
     def consultations(self, agent: str, jours: int = 7) -> str:
@@ -157,6 +212,58 @@ class AuditLog:
             for e in trouvees
         ]
         return "\n".join(lignes)
+
+
+def centile(valeurs: list, pourcentage: int):
+    """Centile au rang le plus proche : la plus petite valeur qui en a `pourcentage` % sous elle
+    ou à son niveau. Toujours une valeur mesurée, jamais une interpolation."""
+    tries = sorted(valeurs)
+    rang = -(-pourcentage * len(tries) // 100)  # arrondi au-dessus, en entiers (pas de flottant)
+    return tries[max(1, rang) - 1]
+
+
+def _latence(entrees) -> str:
+    durees = [e.duree_ms for e in entrees]
+    return f"Latence : p50 {centile(durees, 50)} ms, p95 {centile(durees, 95)} ms"
+
+
+def cout(fournisseur: str | None, tokens_entree: int, tokens_sortie: int) -> float | None:
+    """Coût estimé en €, d'après config.PRIX ; None pour un fournisseur sans prix connu."""
+    if fournisseur not in config.PRIX:
+        return None
+    prix_entree, prix_sortie = config.PRIX[fournisseur]
+    return (tokens_entree * prix_entree + tokens_sortie * prix_sortie) / 1_000_000
+
+
+def _par_fournisseur(entrees) -> str:
+    """« ollama (qwen3.5:9b) : 3 question(s), 1200 tokens en entrée, 300 en sortie, coût
+    estimé 0.0000 € ». Les entrées d'avant TKT-32 n'ont ni fournisseur ni tokens."""
+    groupes = defaultdict(list)
+    for entree in entrees:
+        groupes[entree.fournisseur].append(entree)
+    parties = []
+    for fournisseur in sorted(groupes, key=lambda f: (f is None, f or "")):
+        groupe = groupes[fournisseur]
+        nom = "inconnu" if fournisseur is None else _une_ligne(fournisseur)
+        modeles = sorted({_une_ligne(e.modele) for e in groupe if e.modele})
+        if modeles:
+            nom += f" ({', '.join(modeles)})"
+        comptees = [
+            e for e in groupe if e.tokens_entree is not None or e.tokens_sortie is not None
+        ]
+        partie = f"{nom} : {len(groupe)} question(s)"
+        if not comptees:
+            parties.append(f"{partie}, tokens inconnus")
+            continue
+        entree = sum(e.tokens_entree or 0 for e in comptees)
+        sortie = sum(e.tokens_sortie or 0 for e in comptees)
+        partie += f", {entree} tokens en entrée, {sortie} en sortie"
+        if len(comptees) < len(groupe):
+            partie += f" (sur {len(comptees)} question(s))"
+        estime = cout(fournisseur, entree, sortie)
+        partie += ", coût inconnu" if estime is None else f", coût estimé {estime:.4f} €"
+        parties.append(partie)
+    return " ; ".join(parties)
 
 
 def _compte(compteur: Counter) -> str:

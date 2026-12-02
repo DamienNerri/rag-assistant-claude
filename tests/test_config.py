@@ -107,3 +107,17 @@ def test_reglages_de_l_api_bornes(monkeypatch, nom, valeur):
 def test_booleen(monkeypatch, valeur, attendu):
     monkeypatch.setenv("API_DOCS", valeur)
     assert config._bool("API_DOCS", True) is attendu
+
+
+@pytest.mark.parametrize("valeur", ["-1", "nan", "inf", "gratuit"])
+def test_prix_invalide_refuse(monkeypatch, valeur):
+    monkeypatch.setenv("PRIX_ENTREE_OPENAI", valeur)
+    with pytest.raises(ValueError, match="PRIX_ENTREE_OPENAI"):
+        config._float("PRIX_ENTREE_OPENAI", 0.15, 0)
+
+
+def test_prix_nul_ou_par_defaut(monkeypatch):
+    monkeypatch.setenv("PRIX_ENTREE_OPENAI", "0")
+    assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0
+    monkeypatch.delenv("PRIX_ENTREE_OPENAI")
+    assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0.15
