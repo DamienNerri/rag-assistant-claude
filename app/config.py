@@ -22,7 +22,7 @@ def _str(name: str, default: str = "") -> str:
     return default if value is None else value
 
 
-def _int(name: str, default: int, minimum: int | None = None) -> int:
+def _int(name: str, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
     value = _raw(name)
     if value is None:
         return default
@@ -32,6 +32,8 @@ def _int(name: str, default: int, minimum: int | None = None) -> int:
         raise ValueError(f"{name} doit être un entier, reçu {value!r}") from None
     if minimum is not None and nombre < minimum:
         raise ValueError(f"{name} doit valoir au moins {minimum}, reçu {nombre}")
+    if maximum is not None and nombre > maximum:
+        raise ValueError(f"{name} doit valoir au plus {maximum}, reçu {nombre}")
     return nombre
 
 
@@ -94,11 +96,7 @@ NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
 AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
 # Durée de conservation du journal d'audit, en jours : `python -m scripts.purger_journal`
 # supprime les entrées plus anciennes (questions et échecs de connexion). 180 jours = 6 mois.
-AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1)
-if AUDIT_RETENTION_JOURS > 3650:
-    raise ValueError(
-        f"AUDIT_RETENTION_JOURS doit être entre 1 et 3650, reçu {AUDIT_RETENTION_JOURS}"
-    )
+AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1, maximum=3650)
 
 
 # Coût estimé d'une question, en € par million de tokens (entrée, sortie), par fournisseur :

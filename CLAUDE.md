@@ -44,7 +44,7 @@ uvicorn app.api:app --reload
 
 Purger le journal d'audit (questions et échecs de connexion plus vieux que
 `AUDIT_RETENTION_JOURS`, 180 jours par défaut ; `--jours N` pour une autre durée ; dans Docker :
-`docker compose run --rm api python -m scripts.purger_journal`). Voir `docs/gouvernance.md` :
+`docker compose run --rm --no-deps api python -m scripts.purger_journal`). Voir `docs/gouvernance.md` :
 
 ```bash
 python -m scripts.purger_journal

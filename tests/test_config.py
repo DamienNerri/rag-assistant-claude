@@ -142,3 +142,11 @@ def test_retention_du_journal(monkeypatch):
         monkeypatch.undo()
         importlib.reload(config)
     assert config.AUDIT_RETENTION_JOURS == 180
+
+
+def test_int_maximum(monkeypatch):
+    monkeypatch.setenv("X_TEST", "11")
+    with pytest.raises(ValueError, match="X_TEST doit valoir au plus 10, reçu 11"):
+        config._int("X_TEST", 1, minimum=1, maximum=10)
+    monkeypatch.setenv("X_TEST", "10")
+    assert config._int("X_TEST", 1, minimum=1, maximum=10) == 10
