@@ -113,6 +113,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 - Recherche uniquement vectorielle : ni hybride, ni reranker.
 - Petit modèle local, parfois hésitant sur les outils : sans appel d'outil, l'orchestrateur ne répond pas. La réponse documentaire reste rédigée par le modèle, qui peut se tromper.
 - Un LLM distant recevrait questions et extraits ; LangSmith, s'il est activé, aussi.
+- Journal d'audit gardé `AUDIT_RETENTION_JOURS` jours (180 par défaut), purge manuelle : `python -m scripts.purger_journal` (dans Docker : `docker compose run --rm api python -m scripts.purger_journal`). Flux de données, RGPD, AI Act et validation d'un modèle : [gouvernance](docs/gouvernance.md).
 - Pas de déploiement cloud.
 
-Voir aussi : [démo de 5 minutes](docs/demo.md), [journal des tests](docs/journal/README.md).
+Voir aussi : [démo de 5 minutes](docs/demo.md), [gouvernance](docs/gouvernance.md), [journal des tests](docs/journal/README.md).

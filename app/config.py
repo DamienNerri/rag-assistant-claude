@@ -92,6 +92,13 @@ NOTION_TOKEN = _str("NOTION_TOKEN")
 NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
 # Journal d'audit : qui a demandé quoi, et quand (base SQL)
 AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
+# Durée de conservation du journal d'audit, en jours : `python -m scripts.purger_journal`
+# supprime les entrées plus anciennes (questions et échecs de connexion). 180 jours = 6 mois.
+AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1)
+if AUDIT_RETENTION_JOURS > 3650:
+    raise ValueError(
+        f"AUDIT_RETENTION_JOURS doit être entre 1 et 3650, reçu {AUDIT_RETENTION_JOURS}"
+    )
 
 
 # Coût estimé d'une question, en € par million de tokens (entrée, sortie), par fournisseur :

@@ -121,3 +121,24 @@ def test_prix_nul_ou_par_defaut(monkeypatch):
     assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0
     monkeypatch.delenv("PRIX_ENTREE_OPENAI")
     assert config._float("PRIX_ENTREE_OPENAI", 0.15, 0) == 0.15
+
+
+@pytest.mark.parametrize("valeur", ["0", "-5", "3651", "six mois"])
+def test_retention_du_journal_invalide(monkeypatch, valeur):
+    monkeypatch.setenv("AUDIT_RETENTION_JOURS", valeur)
+    try:
+        with pytest.raises(ValueError, match="AUDIT_RETENTION_JOURS"):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_retention_du_journal(monkeypatch):
+    monkeypatch.setenv("AUDIT_RETENTION_JOURS", "30")
+    try:
+        assert importlib.reload(config).AUDIT_RETENTION_JOURS == 30
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+    assert config.AUDIT_RETENTION_JOURS == 180
