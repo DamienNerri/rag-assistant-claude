@@ -375,10 +375,10 @@ def test_reranker_construit_une_seule_fois(mock_models, memory_backend, alice, m
     for _ in range(3):
         moteur.ask("Texte ?", alice)
     assert construits == [config.TOP_K]
-    # Un autre modèle (le banc change OLLAMA_MODEL) : un autre reranker.
+    # Un cross-encoder ne dépend pas du LLM : changer de LLM ne le recharge pas (TKT-40).
     monkeypatch.setattr(config, "OLLAMA_MODEL", "autre")
     moteur.ask("Texte ?", alice)
-    assert len(construits) == 2
+    assert construits == [config.TOP_K]
 
 
 def test_hybride_question_hors_sujet_avec_un_terme_commun(moteur, alice, monkeypatch):
@@ -396,9 +396,95 @@ def test_hybride_question_hors_sujet_avec_un_terme_commun(moteur, alice, monkeyp
     ("Doc: 1, Relevance: 5\nDoc: 1, Relevance: 9", ([1], [5.0])),
     ("doc : 3 , relevance : 7.5\nbla\nDoc: x, Relevance: 1", ([3], [7.5])),
     ("", ([], [])),
+    # Lignes habillées (TKT-40) : tiret, puce, numéro, gras, italique, citation
+    ("- Doc: 2, Relevance: 8\n- Doc: 1, Relevance: 3", ([2, 1], [8.0, 3.0])),
+    ("* Doc: 3, Relevance: 6\n• Doc: 1, Relevance: 2", ([3, 1], [6.0, 2.0])),
+    ("1. Doc: 2, Relevance: 8\n2) Doc: 3, Relevance: 4", ([2, 3], [8.0, 4.0])),
+    ("**Doc: 2**, Relevance: 8\n**Doc: 1, Relevance: 5**", ([2, 1], [8.0, 5.0])),
+    ("  - 1. *Doc: 3*, _Relevance: 9_\n> Doc: 1, Relevance: 1", ([3, 1], [9.0, 1.0])),
+    # Habillés, mais toujours refusés : Doc: 0, doublon, hors bornes
+    ("- Doc: 0, Relevance: 9\n1. Doc: 4, Relevance: 9\n**Doc: 2**, Relevance: 1\n"
+     "- Doc: 2, Relevance: 7", ([2], [1.0])),
+    # Un texte libre qui cite « Doc: 2 » au milieu d'une phrase n'est pas un classement
+    ("Je pense que Doc: 2, Relevance: 8 est le meilleur", ([], [])),
 ])
 def test_lire_classement(reponse, attendu):
     assert models.lire_classement(reponse, 3) == attendu
+
+
+def test_reranker_llm_lignes_habillees(monkeypatch):
+    """Scénario du ticket : un modèle qui préfixe ses lignes d'un tiret est bien suivi."""
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(
+        models, "get_llm", lambda: llm_fixe("- Doc: 3, Relevance: 9\n- Doc: 1, Relevance: 4")
+    )
+    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
+    garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert [n.node.text for n in garde] == ["t3", "t1"]
+
+
+def test_reranker_llm_rien_classe_avertit(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: llm_fixe("Je ne sais pas."))
+    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
+    with caplog.at_level("WARNING", logger="app.models"):
+        garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert [n.node.text for n in garde] == ["t1", "t2"]  # ordre de la recherche
+    assert "aucun des 3 extraits" in caplog.text
+
+
+def test_reranker_llm_classement_valide_sans_avertissement(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: llm_fixe("Doc: 2, Relevance: 8"))
+    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
+    with caplog.at_level("WARNING", logger="app.models"):
+        models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert "Reranker llm" not in caplog.text
+
+
+@pytest.mark.parametrize(("fournisseur", "variable"), [
+    ("ollama", "OLLAMA_MODEL"), ("openai", "OPENAI_MODEL"), ("bedrock", "BEDROCK_MODEL_ID"),
+])
+def test_cle_reranker_llm_suit_le_modele_effectif(monkeypatch, fournisseur, variable):
+    monkeypatch.setattr(config, "RERANKER", "LLM")
+    monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
+    avant = models.cle_reranker(3)
+    assert avant[:3] == ("llm", 3, fournisseur)
+    monkeypatch.setattr(config, variable, "un-autre-modele")
+    assert models.cle_reranker(3) == ("llm", 3, fournisseur, "un-autre-modele")
+    assert models.cle_reranker(3) != avant
+
+
+def test_cle_reranker_cross_encoder_ignore_le_llm(monkeypatch):
+    monkeypatch.setattr(config, "RERANKER", "BAAI/bge-reranker-v2-m3")
+    avant = models.cle_reranker(3)
+    assert avant == ("BAAI/bge-reranker-v2-m3", 3)
+    for variable in ("OLLAMA_MODEL", "OPENAI_MODEL", "BEDROCK_MODEL_ID"):
+        monkeypatch.setattr(config, variable, "autre")
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    assert models.cle_reranker(3) == avant
+    assert models.cle_reranker(5) != avant
+
+
+def test_reranker_llm_reconstruit_quand_le_modele_change(
+    mock_models, memory_backend, alice, monkeypatch
+):
+    documents = [make_document(f"Texte {i}.", (i,), source=f"{i}.txt", niveau="public")
+                 for i in range(4)]
+    monkeypatch.setattr(ingest, "load_all", lambda: documents)
+    moteur = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    construits = []
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(
+        rag, "get_reranker", lambda top_n: construits.append(top_n) or FauxReranker(top_n=top_n)
+    )
+    moteur.ask("Texte ?", alice)
+    moteur.ask("Texte ?", alice)
+    assert len(construits) == 1
+    monkeypatch.setattr(config, "OPENAI_MODEL", "autre")  # n'était pas dans la clé avant
+    moteur.ask("Texte ?", alice)
+    assert len(construits) == 2
 
 
 def test_reranker_llm_partiellement_valide(monkeypatch):

@@ -19,7 +19,7 @@ from llama_index.core.vector_stores.types import VectorStoreQueryMode
 from app import config
 from app.access import User
 from app.ingest import build_index
-from app.models import get_embed_model, get_llm, get_reranker
+from app.models import cle_reranker, get_embed_model, get_llm, get_reranker
 
 # Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
 # garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
@@ -105,7 +105,7 @@ def postprocesseurs(top_k: int, rerankers: dict | None = None) -> list:
         liste.append(SimilarityPostprocessor(similarity_cutoff=config.SIMILARITY_CUTOFF))
     if not config.RERANKER:
         return liste
-    cle = (config.RERANKER, top_k, config.LLM_PROVIDER, config.OLLAMA_MODEL)
+    cle = cle_reranker(top_k)
     rerankers = {} if rerankers is None else rerankers
     if cle not in rerankers:
         rerankers[cle] = get_reranker(top_k)

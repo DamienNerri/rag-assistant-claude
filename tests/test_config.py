@@ -150,3 +150,15 @@ def test_int_maximum(monkeypatch):
         config._int("X_TEST", 1, minimum=1, maximum=10)
     monkeypatch.setenv("X_TEST", "10")
     assert config._int("X_TEST", 1, minimum=1, maximum=10) == 10
+
+
+@pytest.mark.parametrize("valeur", ["0", "-1"])
+def test_chunk_size_au_moins_1(monkeypatch, valeur):
+    """Avec 0, app/creux.encoder_documents divisait par zéro (TKT-40)."""
+    monkeypatch.setenv("CHUNK_SIZE", valeur)
+    try:
+        with pytest.raises(ValueError, match="CHUNK_SIZE doit valoir au moins 1"):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
