@@ -236,7 +236,8 @@ def _occurrences(mots: list[str], valeur: str) -> list[tuple[int, int]]:
 
 
 def _decoupe(question: str) -> tuple[list[str], list[bool]]:
-    """Les mots de la question (comme `_mots`), et pour chacun : est-ce « et » ou « ou » ?
+    """Les mots de la question (comme `_mots`, à la ponctuation près), et pour chacun :
+    est-ce « et » ou « ou » ?
 
     Chaque mot est lu avec ses accents : « où » n'est pas une conjonction.
     """
@@ -255,7 +256,7 @@ def _apres(conjonction: list[bool], pos: int, limite: int, occurrences: list) ->
         fins = [b for a, b in occurrences if a == suite and b <= limite]
         if not fins:
             return pos
-        pos = fins[0]
+        pos = max(fins)  # la plus longue : « Garage Lemaire Fils », pas « Garage Lemaire »
 
 
 def _avant(conjonction: list[bool], pos: int, limite: int, occurrences: list) -> int:
@@ -265,7 +266,7 @@ def _avant(conjonction: list[bool], pos: int, limite: int, occurrences: list) ->
         debuts = [a for a, b in occurrences if b == suite and a >= limite]
         if not debuts:
             return pos
-        pos = debuts[0]
+        pos = min(debuts)
 
 
 def _qualifie(

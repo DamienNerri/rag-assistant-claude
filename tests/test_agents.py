@@ -1170,3 +1170,24 @@ def test_panne_parallele_une_seule_lecture():
     for fil in (premier, *autres):
         fil.join(5)
     assert len(erreurs) == 3 and notion.requetes == 1
+    assert all(erreur is erreurs[0] for erreur in erreurs)
+
+
+@pytest.mark.parametrize(("question", "nom", "statut", "attendu"), [
+    # Noms qui se chevauchent, le plus court donné d'abord : le plus long écrit est sauté.
+    ("Cabinet Vasseur et Garage Lemaire Fils et Hotel Gare sont-ils résiliés ?",
+     "Cabinet Vasseur", "Résilié", True),
+    ("Les résiliés : Hotel Gare et Garage Lemaire Fils et Cabinet Vasseur ?",
+     "Cabinet Vasseur", "Résilié", True),
+    # Un autre nom qui contient le statut n'est pas sauté au-delà du statut.
+    ("Garage Lemaire et Cabinet Actif ?", "Garage Lemaire", "Actif", False),
+    ("Cabinet Actif et Garage Lemaire ?", "Garage Lemaire", "Actif", False),
+])
+def test_enumeration_de_noms_qui_se_chevauchent(question, nom, statut, attendu):
+    autres = {
+        "nom": ["Lemaire Fils", "Garage Lemaire", "Garage Lemaire Fils", "Hotel Gare",
+                "Cabinet Actif"],
+        "statut": [],
+    }
+    mots, conjonction = agents._decoupe(question)
+    assert agents._qualifie(mots, conjonction, nom, statut, autres) is attendu
