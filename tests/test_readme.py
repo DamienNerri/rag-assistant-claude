@@ -1,6 +1,7 @@
 """README et démo : liens valides, et chaque mesure renvoie à une entrée du journal."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -162,29 +163,43 @@ def test_lancement_rejouable(tmp_path):
     (tmp_path / ".env").unlink()
     (tmp_path / "data/helpdesk.db").unlink()
     (faux / "sqlite3").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    lancer()
+    assert lancer().returncode == 0
     env = (tmp_path / ".env").read_text(encoding="utf-8")
     assert re.search(r"^DATABASE_URL=$", env, re.M)
     assert re.search(r"^JWT_SECRET=secret\d+$", env, re.M)
 
 
-IGNORES = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "data",
-           "qdrant_storage", "pgdata", "mlruns"}
+# Repli sans git : dossiers jamais parcourus, et seuls les fichiers texte du projet sont lus.
+IGNORES = {".git", ".venv", "venv", ".tox", ".idea", ".vscode", "node_modules", "__pycache__",
+           ".pytest_cache", ".ruff_cache", "data", "documents", "qdrant_storage", "pgdata",
+           "mlruns"}
+TEXTES = {".md", ".py", ".sh", ".yml", ".yaml", ".toml", ".txt", ".json", ".cfg", ".ini"}
 
 
-def _fichiers_du_depot():
-    """Fichiers suivis par git ; sans git (archive ZIP), tous ceux du dossier hors caches."""
+def _fichiers_du_depot(racine=RACINE):
+    """Fichiers suivis par git ; sans git (archive ZIP), les fichiers texte du dossier."""
     try:
-        sortie = subprocess.run(["git", "ls-files", "-z"], cwd=RACINE, capture_output=True,
+        sortie = subprocess.run(["git", "ls-files", "-z"], cwd=racine, capture_output=True,
                                 check=True).stdout.decode()
-        return [RACINE / nom for nom in sortie.split("\0") if nom]
+        noms = [nom for nom in sortie.split("\0") if nom]
+        # Archive extraite dans un autre dépôt git : la liste est vide ou étrangère.
+        if "README.md" in noms:
+            return [racine / nom for nom in noms]
     except (OSError, subprocess.CalledProcessError):
-        return [p for p in RACINE.rglob("*") if p.is_file()
-                and not IGNORES.intersection(p.relative_to(RACINE).parts)]
+        pass
+    fichiers = []
+    for dossier, sous_dossiers, noms in os.walk(racine):
+        sous_dossiers[:] = sorted(d for d in sous_dossiers if d not in IGNORES)
+        for nom in noms:
+            secret = nom.startswith(".env") and nom != ".env.example"
+            if not secret and (Path(nom).suffix in TEXTES or nom == "Dockerfile"):
+                fichiers.append(Path(dossier) / nom)
+    return fichiers
 
 
-# « sed », d'autres options éventuelles, puis -i (seul ou groupé, comme -Ei) et un argument vide.
-SED_MACOS = re.compile(r"\bsed\b[^\n;|&]*?\s-[A-Za-z]*i\s*(''|\"\")")
+# « sed », d'autres options ou un script entre guillemets, puis -i (seul ou groupé, comme -Ei)
+# et un argument vide.
+SED_MACOS = re.compile(r"""\bsed\b(?:'[^'\n]*'|"[^"\n]*"|[^\n;|&'"])*?\s-[A-Za-z]*i\s*(''|"")""")
 
 
 def test_aucun_sed_propre_a_macos():
@@ -193,7 +208,7 @@ def test_aucun_sed_propre_a_macos():
     for chemin in _fichiers_du_depot():
         try:
             texte = chemin.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, FileNotFoundError):
+        except (UnicodeDecodeError, OSError):
             continue
         fautifs += [str(chemin.relative_to(RACINE)) for _ in SED_MACOS.finditer(texte)]
     assert fautifs == []
@@ -202,20 +217,47 @@ def test_aucun_sed_propre_a_macos():
 def test_motif_sed_macos():
     # Exemples construits par morceaux, pour que ce fichier ne contienne pas lui-même la forme.
     for vide in ("''", '""'):
-        for debut in ("sed -i", "sed -E -i", "sed -Ei", "x && sed -n -i"):
-            assert SED_MACOS.search(f"{debut} {vide} 's|a|b|' .env"), debut
+        for debut in ("sed -i", "sed -E -i", "sed -Ei", "x && sed -n -i", "sed -e 's|a|b|' -i"):
+            assert SED_MACOS.search(f"{debut} {vide} .env"), debut
+        assert not SED_MACOS.search(f"sed -n p f | grep -i {vide}")
     for correct in ("sed -i.sed-tmp 's|a|b|' .env", "sed -i 's|a|b|' f", "sed 's|i|j|' ''"):
         assert not SED_MACOS.search(correct), correct
 
 
-def test_fichiers_du_depot_sans_git(monkeypatch):
+def _faux_depot(tmp_path):
+    vide = "''"
+    (tmp_path / "README.md").write_text("ok\n", encoding="utf-8")
+    for nom in (".venv/x.sh", "docs/y.md", "documents/z.md", ".env", "docs/image.png"):
+        (tmp_path / nom).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / nom).write_text(f"sed -i {vide} f\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_fichiers_du_depot_sans_git(monkeypatch, tmp_path):
     def sans_git(*args, **kwargs):
         raise FileNotFoundError("git")
 
     monkeypatch.setattr(subprocess, "run", sans_git)
+    racine = _faux_depot(tmp_path)
+    noms = {p.relative_to(racine).as_posix() for p in _fichiers_du_depot(racine)}
+    # Ni .venv, ni documents, ni .env (secret), ni fichier binaire : le fautif de docs/ ressort.
+    assert noms == {"README.md", "docs/y.md"}
+
+
+def test_fichiers_du_depot_dans_un_autre_depot_git(monkeypatch, tmp_path):
+    # git répond sans erreur mais ne liste rien (dépôt parent) : le repli est pris.
+    def git_vide(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", git_vide)
+    racine = _faux_depot(tmp_path)
+    assert {p.relative_to(racine).as_posix() for p in _fichiers_du_depot(racine)} == {
+        "README.md", "docs/y.md"}
+
+
+def test_fichiers_du_depot_reel():
     noms = {p.relative_to(RACINE).as_posix() for p in _fichiers_du_depot()}
-    assert "README.md" in noms and "tests/test_readme.py" in noms
-    assert not any(n.startswith((".git/", ".venv/")) for n in noms)
+    assert {"README.md", "CLAUDE.md", "tests/test_readme.py"} <= noms
 
 
 def test_tous_les_utilisateurs_et_eux_seuls():

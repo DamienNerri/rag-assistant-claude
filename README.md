@@ -68,7 +68,7 @@ Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : 
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama, `sqlite3` et `openssl` (fournis avec macOS ; sous Debian ou Ubuntu : `sudo apt install sqlite3`), ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
+Prérequis : Docker, Ollama, `sqlite3` et `openssl` (fournis avec macOS ; sous Debian ou Ubuntu : `sudo apt install sqlite3 openssl`), ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
