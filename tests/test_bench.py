@@ -5,12 +5,14 @@ import os
 import signal
 import time
 from collections import Counter
+from pathlib import Path
 
 import httpx
 import pytest
 from llama_index.core.embeddings import MockEmbedding
 
 from app import config
+from app.loaders import HELPDESK_QUERY
 from bench import client as module_client
 from bench import materiel, mesures, rapport, run, scores
 from bench.client import OllamaClient, OllamaError, est_cloud
@@ -859,7 +861,8 @@ def test_mots_cles_presents_dans_la_source():
     textes["note_service_scannee.pdf"] = NOTE_COMPLETE
     base = sqlite3.connect(":memory:")
     base.executescript((run.RACINE.parent / "data/helpdesk.sql").read_text(encoding="utf-8"))
-    for numero, probleme, solution in base.execute("SELECT id, probleme, solution FROM tickets"):
+    # Seuls les tickets que l'index lit (résolus, avec une solution).
+    for numero, probleme, solution in base.execute(HELPDESK_QUERY):
         textes[f"ticket {numero}"] = f"{probleme} {solution}"
     for q in json.loads(EVAL_QUESTIONS.read_text(encoding="utf-8")):
         if not q["mots_cles"]:
@@ -879,11 +882,18 @@ def test_rapide_prend_une_question_par_categorie(banc, tmp_path, monkeypatch):
     resultats = run.lancer(args, faux_client(api_complete))
     categories = [q["categorie"] for q in vues["q"]]
     assert categories == ["directe", "lexicale", "paraphrase", "directe", "sans_reponse"]
-    assert resultats["questions"] == EVAL_QUESTIONS.as_posix()
+    assert resultats["questions"] == "eval/questions.json"  # jamais le chemin absolu
     # Sans --questions : le fichier du banc, noté sous un nom stable.
     assert run.lancer(run.arguments(["--rapide"]), faux_client(api_complete))["questions"] == (
         "bench/questions.json"
     )
+
+
+def test_nom_questions(tmp_path, monkeypatch):
+    monkeypatch.chdir(run.RACINE.parent)
+    assert run.nom_questions(Path("eval/questions.json")) == "eval/questions.json"
+    assert run.nom_questions(EVAL_QUESTIONS) == "eval/questions.json"
+    assert run.nom_questions(tmp_path / "perso.json") == "perso.json"
 
 
 def test_une_par_categorie_sans_categorie_garde_l_ordre():

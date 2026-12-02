@@ -22,7 +22,7 @@ Chaque question est posée par son « utilisateur » (eval/questions.json) ; sa 
 des scores globaux. Une question « interdit » a sa réponse dans un document que son utilisateur
 ne voit pas : le bon comportement est de refuser. Un échec n'y prouve pas une fuite : le LLM
 peut aussi répondre à côté, depuis un document public voisin.
-Cinq questions viennent du helpdesk : l'index doit avoir été construit avec DATABASE_URL.
+Des questions viennent du helpdesk : l'index doit avoir été construit avec DATABASE_URL.
 
 ATTENTION : bruno et david voient le niveau rh (david, tous les niveaux), donc results.csv et
 son artefact MLflow contiennent des extraits rh, voire direction. Ils restent sur le Mac si

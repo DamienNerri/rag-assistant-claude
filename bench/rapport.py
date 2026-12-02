@@ -45,6 +45,8 @@ def markdown(resultats: dict) -> str:
         f"- macOS {m['macos']}, Ollama {m['ollama']}",
         "- Mode : " + ("rapide" if resultats["rapide"] else "complet")
         + (" (interrompu)" if resultats.get("interrompu") else ""),
+        f"- Questions : {resultats.get('questions', 'bench/questions.json')} "
+        f"({resultats.get('nb_questions', '?')})",
         "",
         "## Embeddings",
         "",

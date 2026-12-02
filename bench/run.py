@@ -22,8 +22,6 @@ JOURNAL = RACINE.parent / "docs" / "journal"
 # --rapide : une seule mesure de vitesse et les premières questions seulement.
 ESSAIS, ESSAIS_RAPIDE = 3, 1
 QUESTIONS_RAPIDE = 4
-# Fichier de questions noté dans les résultats quand --questions n'est pas donné
-QUESTIONS_DEFAUT = "bench/questions.json"
 
 
 def arguments(argv=None) -> argparse.Namespace:
@@ -221,8 +219,7 @@ def lancer(args, client) -> dict:
         "date": f"{datetime.now():%Y-%m-%d}",
         "embedding_rag": None,
         "nb_questions": len(questions),
-        "questions": QUESTIONS_DEFAUT if args.questions == RACINE / "questions.json"
-        else args.questions.as_posix(),
+        "questions": nom_questions(args.questions),
         "horodatage": datetime.now().isoformat(timespec="seconds"),
         "rapide": args.rapide,
         "materiel": materiel.dict(),
@@ -238,6 +235,16 @@ def lancer(args, client) -> dict:
         _noter_non_mesures(embeds, llms, resultats)
         print("\nInterrompu : les mesures déjà faites sont écrites.")
     return resultats
+
+
+def nom_questions(chemin: Path) -> str:
+    """Chemin du fichier relatif au dépôt (« eval/questions.json ») : jamais un chemin
+    personnel dans les résultats commités, et le même nom quelle que soit la façon de l'écrire."""
+    chemin = chemin.resolve()
+    try:
+        return chemin.relative_to(RACINE.parent.resolve()).as_posix()
+    except ValueError:
+        return chemin.name
 
 
 def _une_par_categorie(questions: list[dict]) -> list[dict]:
