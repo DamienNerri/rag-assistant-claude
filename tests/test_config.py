@@ -166,8 +166,10 @@ def test_chunk_size_au_moins_1(monkeypatch, valeur):
 
 @pytest.mark.parametrize(("variables", "message"), [
     ({"CHUNK_OVERLAP": "-1"}, "CHUNK_OVERLAP doit valoir au moins 0"),
-    ({"CHUNK_SIZE": "20"}, r"CHUNK_OVERLAP \(30\) doit être inférieur à CHUNK_SIZE \(20\)"),
-    ({"CHUNK_SIZE": "64", "CHUNK_OVERLAP": "64"}, "CHUNK_OVERLAP"),
+    ({"CHUNK_SIZE": "20", "CHUNK_OVERLAP": "30"},
+     r"CHUNK_OVERLAP \(30\) doit être inférieur à CHUNK_SIZE \(20\)"),
+    ({"CHUNK_SIZE": "64", "CHUNK_OVERLAP": "64"},
+     r"CHUNK_OVERLAP \(64\) doit être inférieur à CHUNK_SIZE \(64\)"),
 ])
 def test_chunk_overlap_coherent(monkeypatch, variables, message):
     """Message clair au chargement, plutôt qu'une erreur anglaise de LlamaIndex à l'indexation."""
@@ -176,6 +178,17 @@ def test_chunk_overlap_coherent(monkeypatch, variables, message):
     try:
         with pytest.raises(ValueError, match=message):
             importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_chunk_overlap_juste_sous_chunk_size(monkeypatch):
+    monkeypatch.setenv("CHUNK_SIZE", "64")
+    monkeypatch.setenv("CHUNK_OVERLAP", "63")
+    try:
+        importlib.reload(config)
+        assert (config.CHUNK_SIZE, config.CHUNK_OVERLAP) == (64, 63)
     finally:
         monkeypatch.undo()
         importlib.reload(config)

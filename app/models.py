@@ -136,9 +136,9 @@ def get_chat_model():
 
 # Habillage toléré devant « Doc » : espaces, puce (- * • +), citation (>), titre (#), tableau (|),
 # numéro (« 1. », « 2) »).
-_DEBUT_LIGNE = r"^[\s>*•+#|-]*(?:\d+[.)]\s*)?"
+_DEBUT_LIGNE = r"^[\s>*•+#|-]*(?:[0-9]+[.)]\s*)?"
 _LIGNE_CLASSEMENT = re.compile(
-    _DEBUT_LIGNE + r"Doc\s*:\s*(\d+)\s*,\s*Relevance\s*:\s*([\d.]+)", re.I | re.ASCII
+    _DEBUT_LIGNE + r"Doc\s*:\s*([0-9]+)\s*,\s*Relevance\s*:\s*([0-9.]+)", re.I
 )
 
 

@@ -409,6 +409,11 @@ def test_hybride_question_hors_sujet_avec_un_terme_commun(moteur, alice, monkeyp
     ("Je pense que Doc: 2, Relevance: 8 est le meilleur", ([], [])),
     ("### Doc: 2, Relevance: 8\n| Doc: 1 | Relevance: 3 |\n| Doc: 3, Relevance: 2 |",
      ([2, 3], [8.0, 2.0])),
+    # Typographie française : espace insécable (U+00A0) et fine (U+202F) avant les deux-points
+    ("Doc\u00a0: 2, Relevance\u00a0: 8\n\u00a0- Doc\u202f: 1, Relevance\u202f: 3",
+     ([2, 1], [8.0, 3.0])),
+    # Chiffres non ASCII refusés
+    ("Doc: \uff12, Relevance: 8", ([], [])),
 ])
 def test_lire_classement(reponse, attendu):
     assert models.lire_classement(reponse, 3) == attendu
