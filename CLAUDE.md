@@ -82,12 +82,24 @@ python -m bench.run --rapide
 python -m bench.run --llm qwen3.5:9b
 python -m bench.run --pull
 python -m bench.run --nettoyer
+python -m bench.run --rapide --questions eval/questions.json
 ```
 
 - `--rapide` : modèles installés, peu de questions.
 - `--llm` : un seul LLM (`--embed` pour un embedding).
 - `--pull` : télécharge les modèles manquants.
 - `--nettoyer` : propose de supprimer les modèles non retenus.
+- `--questions` : un autre fichier de questions. `eval/questions.json` (questions de l'évaluation,
+  avec leur catégorie) marche aussi : le banc écarte alors les questions de droits et celles
+  du helpdesk, qu'il n'indexe pas.
+
+Évaluation (`eval/questions.json` : au moins 35 questions, chacune avec sa catégorie, son
+utilisateur et sa source ; le RAG lit l'index existant, sans le recréer) :
+
+```bash
+python -m eval.calibrer_seuil
+python -m eval.run_eval
+```
 
 Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
 (suffixe `-2`, `-3`… si un banc du même jour existe déjà).

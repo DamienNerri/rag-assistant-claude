@@ -24,6 +24,8 @@ TOKENS_VITESSE = 200
 K_MAX = 3  # on garde les 3 premiers extraits : hit@1, hit@3 et MRR
 # Utilisateur qui voit tous les niveaux : le banc mesure les modèles, pas les droits.
 UTILISATEUR = "david"
+# Source des extraits du helpdesk (app/loaders.py, load_sql)
+SOURCE_HELPDESK = "Base helpdesk"
 
 
 class DelaiDepasse(BaseException):
@@ -49,12 +51,22 @@ def delai(secondes: float):
 
 
 def garder_questions(questions: list[dict], dossier) -> tuple[list[dict], list[dict]]:
-    """Sépare les questions utilisables de celles dont le fichier manque ou n'est pas lisible."""
+    """Sépare les questions utilisables de celles dont le fichier manque ou n'est pas lisible.
+
+    Avec eval/questions.json, écarte aussi les questions de droits (catégorie « interdit » :
+    le banc pose tout en tant que david) et celles du helpdesk (le banc ne l'indexe pas).
+    """
     presents = {p.name: p for p in Path(dossier).rglob("*") if p.is_file()}
     gardees, ignorees = [], []
     for question in questions:
         source = question["source"]
-        if source is None:
+        if question.get("categorie") == "interdit":
+            raison = f"question de droits : le banc pose tout en tant que {UTILISATEUR}"
+            ignorees.append({"question": question["question"], "raison": raison})
+        elif source == SOURCE_HELPDESK:
+            raison = "base helpdesk : le banc n'indexe que les documents"
+            ignorees.append({"question": question["question"], "raison": raison})
+        elif source is None:
             gardees.append(question)
         elif source not in presents:
             ignorees.append({"question": question["question"], "raison": f"{source} absent"})

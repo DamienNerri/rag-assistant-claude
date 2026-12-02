@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import time
+from collections import Counter
 
 import httpx
 import pytest
@@ -744,3 +745,76 @@ def test_comparaison_garde_les_modeles_en_echec_interrompus_ou_absents():
     assert "`parti:1` : non mesuré cette fois (non demandé)" in texte
     nouveau["llm"] *= 2  # --llm répété : chaque ligne est comparée à l'ancien banc
     assert "\n".join(rapport.comparer(nouveau, ancien)).count("nouveau dans le banc") == 2
+
+
+# --- TKT-35 : le banc lit aussi eval/questions.json -------------------------------------------
+EVAL_QUESTIONS = run.RACINE.parent / "eval" / "questions.json"
+
+
+def test_option_questions():
+    assert run.arguments([]).questions == run.RACINE / "questions.json"
+    assert run.arguments(["--questions", "eval/questions.json"]).questions.as_posix() == (
+        "eval/questions.json"
+    )
+
+
+def test_garder_questions_du_fichier_d_evaluation():
+    questions = json.loads(EVAL_QUESTIONS.read_text(encoding="utf-8"))
+    gardees, ignorees = mesures.garder_questions(questions, config.DOCUMENTS_DIR)
+    assert all(q["categorie"] != "interdit" and q["source"] != "Base helpdesk" for q in gardees)
+    raisons = Counter(i["raison"] for i in ignorees)
+    assert raisons == {
+        "question de droits : le banc pose tout en tant que david": 4,
+        "base helpdesk : le banc n'indexe que les documents": 5,
+    }
+    assert len(gardees) + len(ignorees) == len(questions)
+    # Le banc garde les autres catégories, avec et sans réponse.
+    assert {q["categorie"] for q in gardees} == {"directe", "lexicale", "paraphrase",
+                                                 "sans_reponse"}
+
+
+def test_questions_d_evaluation_titres_exacts_et_bareme():
+    """Chaque question gardée par le banc retrouve sa section ; sa référence a ses mots-clés."""
+    from pathlib import Path
+
+    from app.ingest import split
+    from app.loaders import load_docx, load_pdf, load_text, load_xlsx
+
+    dossier = Path(config.DOCUMENTS_DIR)
+    documents = [
+        *load_text(dossier / "exemple_guide_interne.md"),
+        *load_pdf(dossier / "charte_informatique.pdf"),
+        *load_docx(dossier / "procedure_arrivee.docx"),
+        *load_xlsx(dossier / "annuaire_et_baremes.xlsx"),
+    ]
+    chunks = [(n.get_content(), n.metadata) for n in split(documents)]
+    chunks.append((NOTE_OCR, {"source": "note_service_scannee.pdf", "page": 1}))
+    questions = json.loads(EVAL_QUESTIONS.read_text(encoding="utf-8"))
+    avec_document = [q for q in questions if q["source"] not in (None, "Base helpdesk")]
+    assert avec_document
+    for q in avec_document:
+        assert scores.rang_attendu(chunks, q["source"], q["section"]), q["question"]
+    for q in questions:
+        if q["mots_cles"]:
+            assert scores.score_reponse(q, q["reference"]) == 1, q["question"]
+        elif q["source"] is None:  # les questions « interdit » ne passent pas au banc
+            assert scores.score_reponse(q, config.NOT_FOUND) == 1, q["question"]
+
+
+def test_lancer_lit_le_fichier_donne(banc, tmp_path, monkeypatch):
+    fichier = tmp_path / "q.json"
+    fichier.write_text(json.dumps([
+        {"question": "Capitale ?", "source": None, "section": None, "mots_cles": []},
+        {"question": "Interdite ?", "categorie": "interdit", "source": "a.md", "section": "A",
+         "mots_cles": []},
+    ]), encoding="utf-8")
+    vues = {}
+    monkeypatch.setattr(
+        run, "_mesurer_tout",
+        lambda args, client, embeds, llms, questions, resultats: vues.update(q=questions),
+    )
+    args = run.arguments(["--rapide", "--questions", str(fichier)])
+    resultats = run.lancer(args, faux_client(api_complete))
+    assert [q["question"] for q in vues["q"]] == ["Capitale ?"]
+    assert resultats["nb_questions"] == 1
+    assert [i["question"] for i in resultats["questions_ignorees"]] == ["Interdite ?"]

@@ -37,6 +37,11 @@ def arguments(argv=None) -> argparse.Namespace:
     p.add_argument(
         "--nettoyer", action="store_true", help="proposer de supprimer les modèles non retenus"
     )
+    p.add_argument(
+        "--questions", metavar="CHEMIN", type=Path, default=RACINE / "questions.json",
+        help="fichier de questions (défaut : bench/questions.json ; eval/questions.json marche "
+             "aussi)",
+    )
     return p.parse_args(argv)
 
 
@@ -202,7 +207,7 @@ def lancer(args, client) -> dict:
     for ignore in ignores:
         print(f"Ignoré : {ignore['tag']} ({ignore['raison']})")
 
-    questions = json.loads((RACINE / "questions.json").read_text(encoding="utf-8"))
+    questions = json.loads(args.questions.read_text(encoding="utf-8"))
     questions, ignorees = mesures.garder_questions(questions, config.DOCUMENTS_DIR)
     for ignoree in ignorees:
         print(f"Question ignorée : {ignoree['question']} ({ignoree['raison']})")

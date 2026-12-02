@@ -308,3 +308,105 @@ def test_main_mlflow_invalide_echoue_avant_le_calcul(monkeypatch, pret):
     with pytest.raises(RuntimeError, match="injoignable"):
         run_eval.main()
     assert pret.moteur.appels == []
+
+
+# --- TKT-35 : utilisateur et catégorie de chaque question -------------------------------------
+
+ITEMS_CATEGORIES = [
+    {"question": "q1 ?", "reference": "r1", "categorie": "directe", "utilisateur": "alice"},
+    {"question": "q2 ?", "reference": "r2", "categorie": "lexicale", "utilisateur": "bruno"},
+    {"question": "question inconnue ?", "reference": SANS_REPONSE, "categorie": "interdit",
+     "utilisateur": "chloe"},
+]
+
+
+def test_collect_samples_pose_chaque_question_en_tant_que_son_utilisateur():
+    moteur = FauxMoteur()
+    run_eval.collect_samples(moteur, ITEMS_CATEGORIES + ITEMS[:1], get_user("david"))
+    assert [(q, u.login) for q, u in moteur.appels] == [
+        ("q1 ?", "alice"), ("q2 ?", "bruno"), ("question inconnue ?", "chloe"), ("q1 ?", "david"),
+    ]
+
+
+def test_collect_samples_utilisateur_inconnu():
+    from app.access import UnknownUserError
+
+    with pytest.raises(UnknownUserError):
+        run_eval.collect_samples(FauxMoteur(), [ITEMS[0] | {"utilisateur": "zoe"}], None)
+
+
+def test_moyennes_par_categorie():
+    df = _df(
+        ["r1", "r2", "r3", SANS_REPONSE, SANS_REPONSE, SANS_REPONSE],
+        ["bon", config.NOT_FOUND, "bon", config.NOT_FOUND, "fuite", config.NOT_FOUND],
+        [1.0, 0.0, 0.5, 0.0, 0.0, 0.0],
+    )
+    df["categorie"] = ["directe", "lexicale", "lexicale", "interdit", "interdit", "sans_reponse"]
+    scores, _ = run_eval.moyennes(df)
+    assert scores["faithfulness_directe"] == 1.0
+    assert scores["faithfulness_lexicale"] == 0.25
+    assert scores["refus_a_tort_directe"] == 0.0
+    assert scores["refus_a_tort_lexicale"] == 0.5
+    assert scores["refus_corrects_interdit"] == 0.5
+    assert scores["refus_corrects_sans_reponse"] == 1.0
+    # Les scores globaux ne changent pas.
+    assert scores["faithfulness"] == pytest.approx(0.5)
+    assert scores["refus_corrects"] == pytest.approx(2 / 3)
+    assert "faithfulness_interdit" not in scores and "refus_a_tort_interdit" not in scores
+
+
+def test_moyennes_par_categorie_juge_en_panne():
+    """Même règle que globalement : moins de la moitié des notes, pas de moyenne."""
+    df = _df(["r1", "r2"], ["bon", "bon"], [1.0, 1.0])
+    df["categorie"] = ["lexicale", "directe"]
+    df.loc[0, "context_recall"] = math.nan
+    scores, _ = run_eval.moyennes(df)
+    assert "context_recall_lexicale" not in scores and scores["context_recall_directe"] == 1.0
+
+
+def test_repartition():
+    assert run_eval.repartition(ITEMS_CATEGORIES) == "directe 1, interdit 1, lexicale 1"
+    assert run_eval.repartition(ITEMS) == "sans catégorie 2"
+
+
+def test_repartition_du_vrai_fichier():
+    from eval.calibrer_seuil import lire_questions
+
+    assert run_eval.repartition(lire_questions()) == (
+        "directe 14, interdit 4, lexicale 7, paraphrase 8, sans_reponse 7"
+    )
+
+
+def test_run_params_utilisateurs():
+    assert run_eval.run_params(["chloe", "alice", "alice"])["eval_user"] == "alice, chloe"
+    assert run_eval.run_params()["eval_user"] == config.EVAL_USER
+
+
+def test_main_avec_categories(monkeypatch, pret, capsys):
+    import pandas as pd
+
+    notes = _df(["r1", "r2", SANS_REPONSE], ["bon", "bon", config.NOT_FOUND], [1.0, 0.5, 0.0])
+    monkeypatch.setattr("eval.run_eval.lire_questions", lambda: ITEMS_CATEGORIES)
+    monkeypatch.setattr(run_eval, "evaluer", lambda dataset: notes.copy())
+    assert run_eval.main() == 0
+    assert [u.login for _, u in pret.moteur.appels] == ["alice", "bruno", "chloe"]
+    csv = pd.read_csv(pret.csv)
+    assert csv["categorie"].tolist() == ["directe", "lexicale", "interdit"]
+    assert csv["utilisateur"].tolist() == ["alice", "bruno", "chloe"]
+    [run] = _runs(pret.mlflow)
+    assert run.data.params["eval_user"] == "alice, bruno, chloe"
+    assert run.data.metrics["faithfulness_lexicale"] == 0.5
+    assert run.data.metrics["refus_corrects_interdit"] == 1.0
+    sortie = capsys.readouterr().out
+    assert "3 questions : directe 1, interdit 1, lexicale 1" in sortie
+    assert "refus_corrects_interdit 1.000" in sortie
+
+
+def test_main_utilisateur_inconnu_dans_le_fichier(monkeypatch, pret, capsys):
+    monkeypatch.setattr(
+        "eval.run_eval.lire_questions", lambda: [ITEMS_CATEGORIES[0] | {"utilisateur": "zoe"}]
+    )
+    monkeypatch.setattr(run_eval, "evaluer", interdit)
+    assert run_eval.main() == 1
+    assert "questions.json" in capsys.readouterr().out
+    assert _runs(pret.mlflow) == []

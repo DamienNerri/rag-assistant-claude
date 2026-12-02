@@ -1,15 +1,20 @@
 """Calibrage du seuil : scores factices, faux embeddings et Qdrant en mémoire."""
 
+from collections import Counter
+from pathlib import Path
+
 import pytest
 from llama_index.core import MockEmbedding
 
 from app import config, ingest, vector_stores
-from app.access import User
+from app.access import User, get_user, niveau_document, niveau_sql
 from app.ingest import build_index
 from app.loaders import make_document
 from eval import calibrer_seuil
 from eval.calibrer_seuil import (
     AUCUN,
+    CATEGORIES,
+    CHAMPS,
     SANS_REPONSE,
     Mesure,
     _tronquer,
@@ -18,7 +23,10 @@ from eval.calibrer_seuil import (
     mesurer,
     proposer_seuil,
     rapport,
+    valider_questions,
 )
+
+RACINE = Path(__file__).resolve().parent.parent
 
 
 class FauxEmbedding(MockEmbedding):
@@ -57,14 +65,102 @@ def index(embed, memory_backend, monkeypatch):
 
 
 def test_questions_bien_formees():
+    """TKT-35 : au moins 35 questions, chacune avec sa catégorie, toutes les catégories."""
     questions = lire_questions()
-    assert len(questions) == 15
-    assert all(q.keys() == {"question", "reference"} for q in questions)
-    assert all(isinstance(v, str) and v.strip() for q in questions for v in q.values())
-    assert len({q["question"] for q in questions}) == 15
-    assert [q["question"] for q in questions if q["reference"] == SANS_REPONSE] == [
-        "Quelle est la politique de Nordelia sur les voitures de fonction ?"
+    assert len(questions) >= 35
+    assert all(q.keys() == CHAMPS for q in questions)
+    assert len({q["question"] for q in questions}) == len(questions)
+    compte = Counter(q["categorie"] for q in questions)
+    assert set(compte) == set(CATEGORIES)
+    assert compte["lexicale"] >= 5 and compte["paraphrase"] >= 5
+    assert compte["sans_reponse"] >= 5 and compte["interdit"] >= 3
+    # Les 15 questions d'avant TKT-35 restent, avec la même référence (scores comparables).
+    assert "Quelle est la politique de Nordelia sur les voitures de fonction ?" in {
+        q["question"] for q in questions if q["categorie"] == "sans_reponse"
+    }
+
+
+def test_questions_utilisateurs_sources_et_droits():
+    """Chaque utilisateur existe ; une question avec réponse vise un document qu'il voit, une
+    question « interdit » un document qu'il ne voit pas ; chaque source existe."""
+    import sqlite3
+
+    tickets = {
+        f"ticket {i}"
+        for (i,) in sqlite3.connect(":memory:").executescript(
+            (RACINE / "data/helpdesk.sql").read_text(encoding="utf-8")
+        ).execute("SELECT id FROM tickets WHERE statut = 'résolu'")
+    }
+    for q in lire_questions():
+        user = get_user(q["utilisateur"])
+        if q["source"] is None:
+            continue
+        if q["source"] == "Base helpdesk":
+            assert q["section"] in tickets, q["question"]
+            niveau = niveau_sql()
+        else:
+            assert (Path(config.DOCUMENTS_DIR) / q["source"]).is_file(), q["question"]
+            niveau = niveau_document(q["source"])
+        assert (niveau in user.niveaux) == (q["categorie"] != "interdit"), q["question"]
+
+
+def _question(**champs):
+    base = {"question": "q ?", "categorie": "directe", "utilisateur": "alice", "source": "a.md",
+            "section": "A", "reference": "r", "mots_cles": ["x"]}
+    return base | champs
+
+
+@pytest.mark.parametrize("question", [
+    _question(),
+    _question(categorie="lexicale"),
+    _question(categorie="sans_reponse", source=None, section=None, reference=SANS_REPONSE,
+              mots_cles=[]),
+    _question(categorie="interdit", reference=SANS_REPONSE, mots_cles=[]),
+])
+def test_valider_questions_accepte(question):
+    assert valider_questions([question]) == [question]
+
+
+@pytest.mark.parametrize(("questions", "message"), [
+    ([], "liste"),
+    ({"question": "q"}, "liste"),
+    ([{"question": "q ?", "reference": "r"}], "champs"),
+    ([_question(categorie="autre")], "catégorie"),
+    ([_question(question=" ")], "texte"),
+    ([_question(utilisateur=None)], "texte"),
+    ([_question(), _question()], "en double"),
+    ([_question(reference=SANS_REPONSE)], "réservée"),
+    ([_question(categorie="sans_reponse", source=None, section=None, mots_cles=[])], "réservée"),
+    ([_question(categorie="interdit", mots_cles=[])], "réservée"),
+    ([_question(categorie="sans_reponse", reference=SANS_REPONSE, mots_cles=[])], "source"),
+    ([_question(categorie="interdit", source=None, section=None, reference=SANS_REPONSE,
+                mots_cles=[])], "source"),
+    ([_question(section=None)], "source"),
+    ([_question(source="")], "source"),
+    ([_question(mots_cles=[])], "mots_cles"),
+    ([_question(mots_cles="x")], "mots_cles"),
+    ([_question(mots_cles=[" "])], "mots_cles"),
+    ([_question(categorie="interdit", reference=SANS_REPONSE)], "mots_cles"),
+])
+def test_valider_questions_refuse(questions, message):
+    with pytest.raises(ValueError, match=message):
+        valider_questions(questions)
+
+
+def test_lire_questions_valide_le_fichier(tmp_path):
+    chemin = tmp_path / "q.json"
+    chemin.write_text('[{"question": "q ?", "reference": "r"}]', encoding="utf-8")
+    with pytest.raises(ValueError, match="champs"):
+        lire_questions(chemin)
+
+
+def test_mesurer_ecarte_les_questions_interdites(index, david):
+    questions = [
+        {"question": "proche", "reference": "x", "categorie": "directe"},
+        {"question": "La direction", "reference": SANS_REPONSE, "categorie": "interdit"},
+        {"question": "autre", "reference": SANS_REPONSE, "categorie": "sans_reponse"},
     ]
+    assert [m.question for m in mesurer(index, questions, david)] == ["proche", "autre"]
 
 
 def test_seuil_entre_les_deux_groupes():
