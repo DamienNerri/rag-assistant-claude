@@ -955,6 +955,11 @@ def alertes_de(texte):
      [{"nom": "Garage Lemaire"}, {"nom": "Cabinet Vasseur"}, {"statut": "Résilié"}],
      [f"{SEPARES} : nom = Garage Lemaire et statut = Résilié, "
       "nom = Cabinet Vasseur et statut = Résilié."]),
+    ("Garage Lemaire est-il actif et Cabinet Vasseur résilié ?",
+     [{"nom": "Garage Lemaire"}, {"nom": "Cabinet Vasseur"}, {"statut": "Actif"},
+      {"statut": "Résilié"}],
+     [f"{SEPARES} : nom = Garage Lemaire et statut = Actif, "
+      "nom = Cabinet Vasseur et statut = Résilié."]),
     ("Garage Lemaire est-il actif ou résilié ?",
      [{"nom": "Garage Lemaire"}, {"statut": "Actif"}, {"statut": "Résilié"}],
      [f"{SEPARES} : nom = Garage Lemaire et statut = Actif, "
@@ -999,12 +1004,21 @@ def test_intersection_jamais_cherchee(audit, question, criteres, attendues, dele
     ("Garage Lemaire et Cabinet Vasseur, et les résiliés ?", False),
     # « où » n'est pas « ou ».
     ("Garage Lemaire, on en est où : résilié ?", True),
+    # Chaque nom a son statut : le « et » coupe Garage Lemaire de Résilié.
+    ("Garage Lemaire est-il actif et Cabinet Vasseur résilié ?", False),
+    ("Garage Lemaire actif, ou Cabinet Vasseur résilié ?", False),
+    # Un nom qui contient « et » s'énumère comme les autres.
+    ("Garage Lemaire et Martin et Fils sont-ils résiliés ?", True),
+    ("Les résiliés : Martin et Fils et Garage Lemaire ?", True),
+    # « ½ » se découpe autrement sans accents : « où » reste lu tel quel.
+    ("Garage Lemaire (½ tarif), on en est où : résilié ?", True),
     # Limite connue, figée : « puis » ne sépare pas (une alerte de trop).
     ("Garage Lemaire, puis les résiliés ?", True),
 ])
 def test_statut_qui_porte_sur_le_nom(question, attendu):
-    autres = {"nom": ["Cabinet Vasseur"], "statut": ["Actif"]}
-    assert agents._qualifie(question, "Garage Lemaire", "Résilié", autres) is attendu
+    autres = {"nom": ["Cabinet Vasseur", "Martin et Fils"], "statut": ["Actif"]}
+    mots, conjonction = agents._decoupe(question)
+    assert agents._qualifie(mots, conjonction, "Garage Lemaire", "Résilié", autres) is attendu
 
 
 @pytest.mark.parametrize(("noms", "question", "oublies"), [
@@ -1092,14 +1106,15 @@ def test_statut_dans_le_nom():
     ]
 
 
-@pytest.mark.parametrize(("couvertes", "attendu"), [
-    (["Dupont", "Martin"], True),
+@pytest.mark.parametrize(("valeur", "couvertes", "attendu"), [
+    ("Dupont Martin", ["Dupont", "Martin"], True),
+    ("Dupont et Martin", ["Dupont", "Martin"], True),
     # Un seul nom court ne compose pas le long : « Hotel Gare » n'est pas « Hotel de la Gare ».
-    (["Hotel Gare"], False),
-    (["Dupont"], False),
+    ("Hotel de la Gare", ["Hotel Gare"], False),
+    ("Dupont Martin", ["Dupont"], False),
+    ("Dupont Martin Fils", ["Dupont", "Martin"], False),
 ])
-def test_nom_compose(couvertes, attendu):
-    valeur = "Hotel de la Gare" if couvertes == ["Hotel Gare"] else "Dupont Martin"
+def test_nom_compose(valeur, couvertes, attendu):
     assert agents._compose(valeur, couvertes) is attendu
 
 
@@ -1126,11 +1141,12 @@ def test_panne_parallele_une_seule_lecture():
     """Trois appels pendant une panne lente : une seule lecture, la même erreur pour tous."""
     notion = FakeNotion()
     debut = threading.Event()
+    reprise = threading.Event()
 
     def panne(*args, **kwargs):
         notion.requetes += 1
         debut.set()
-        time.sleep(0.1)
+        reprise.wait(5)  # la panne dure jusqu'à ce que les autres appels attendent
         raise httpx.ConnectError("panne")
 
     notion.data_sources = SimpleNamespace(query=panne)
@@ -1149,6 +1165,8 @@ def test_panne_parallele_une_seule_lecture():
     autres = [threading.Thread(target=appel_client) for _ in range(2)]
     for fil in autres:
         fil.start()
+    time.sleep(0.2)  # le temps que les autres appels lisent le compteur et attendent le verrou
+    reprise.set()
     for fil in (premier, *autres):
         fil.join(5)
     assert len(erreurs) == 3 and notion.requetes == 1

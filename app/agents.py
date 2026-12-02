@@ -235,39 +235,67 @@ def _occurrences(mots: list[str], valeur: str) -> list[tuple[int, int]]:
     ]
 
 
-def _conjonctions(question: str, mots: list[str]) -> list[bool]:
-    """Pour chaque mot, est-ce « et » ou « ou » ? Lu avec ses accents : « où » n'en est pas."""
-    bruts = re.findall(r"\w+", unicodedata.normalize("NFC", question.casefold()))
-    return [m in CONJONCTIONS for m in (bruts if len(bruts) == len(mots) else mots)]
+def _decoupe(question: str) -> tuple[list[str], list[bool]]:
+    """Les mots de la question (comme `_mots`), et pour chacun : est-ce « et » ou « ou » ?
+
+    Chaque mot est lu avec ses accents : « où » n'est pas une conjonction.
+    """
+    mots, conjonctions = [], []
+    for brut in re.findall(r"\w+", unicodedata.normalize("NFC", question.casefold())):
+        morceaux = _mots(brut)
+        mots += morceaux
+        conjonctions += [brut in CONJONCTIONS] * len(morceaux)
+    return mots, conjonctions
 
 
-def _qualifie(question: str, nom: str, statut: str, autres: dict[str, list[str]]) -> bool:
+def _apres(conjonction: list[bool], pos: int, limite: int, occurrences: list) -> int:
+    """Avance sur l'énumération accolée (« et Cabinet Vasseur ») : valeurs du même critère."""
+    while True:
+        suite = pos + 1 if pos < limite and conjonction[pos] else pos
+        fins = [b for a, b in occurrences if a == suite and b <= limite]
+        if not fins:
+            return pos
+        pos = fins[0]
+
+
+def _avant(conjonction: list[bool], pos: int, limite: int, occurrences: list) -> int:
+    """Recule sur l'énumération accolée (« Cabinet Vasseur et ») : valeurs du même critère."""
+    while True:
+        suite = pos - 1 if pos > limite and conjonction[pos - 1] else pos
+        debuts = [a for a, b in occurrences if b == suite and a >= limite]
+        if not debuts:
+            return pos
+        pos = debuts[0]
+
+
+def _qualifie(
+    mots: list[str], conjonction: list[bool], nom: str, statut: str,
+    autres: dict[str, list[str]],
+) -> bool:
     """Le statut porte-t-il sur le nom ? Oui si, quelque part, aucun « et » ni « ou » ne les
     sépare. `autres` : les autres noms et statuts appliqués.
 
     « Garage Lemaire est-il résilié ? » : oui. « Garage Lemaire et les résiliés ? » : non.
-    Une énumération ne sépare pas : dans « Garage Lemaire et Cabinet Vasseur sont-ils
-    résiliés ? », le « et » entre les deux noms ne coupe pas Garage Lemaire du statut.
+    Une énumération accolée ne sépare pas : dans « Garage Lemaire et Cabinet Vasseur sont-ils
+    résiliés ? », le « et » entre les deux noms ne coupe pas Garage Lemaire du statut. Dans
+    « Garage Lemaire est-il actif et Cabinet Vasseur résilié ? », il le coupe de Résilié.
     """
-    mots = _mots(question)
-    conjonction = _conjonctions(question, mots)
+    occurrences = {
+        critere: [o for valeur in valeurs for o in _occurrences(mots, valeur)]
+        for critere, valeurs in autres.items()
+    }
     for debut_n, fin_n in _occurrences(mots, nom):
         for debut_s, fin_s in _occurrences(mots, statut):
             if fin_n <= debut_s:
-                debut, fin, gauche = fin_n, debut_s, "nom"
+                debut, fin, gauche, droite = fin_n, debut_s, "nom", "statut"
             elif fin_s <= debut_n:
-                debut, fin, gauche = fin_s, debut_n, "statut"
+                debut, fin, gauche, droite = fin_s, debut_n, "statut", "nom"
             else:
                 continue  # statut écrit dans le nom (« Garage Actif ») : pas demandé là
-            ignores = set()
-            for critere, valeurs in autres.items():
-                for valeur in valeurs:
-                    for a, b in _occurrences(mots, valeur):
-                        if debut <= a and b <= fin:
-                            ignores.update(range(a, b))
-                            # La conjonction qui l'énumère avec son semblable de la paire.
-                            ignores.add(a - 1 if critere == gauche else b)
-            if not any(conjonction[i] for i in range(debut, fin) if i not in ignores):
+            # On retire l'énumération accolée à chaque élément, puis on cherche au milieu.
+            debut = _apres(conjonction, debut, fin, occurrences[gauche])
+            fin = _avant(conjonction, fin, debut, occurrences[droite])
+            if not any(conjonction[debut:fin]):
                 return True
     return False
 
@@ -282,6 +310,7 @@ def _separes(lignes: list[dict], appels: list[tuple[str, str]], question: str) -
     ensemble = {(comparable(n), comparable(s)) for n, s in appels}
     seuls_noms = dict.fromkeys(comparable(n) for n, _ in appels if comparable(n) in noms)
     seuls_statuts = dict.fromkeys(comparable(s) for _, s in appels if comparable(s) in statuts)
+    mots, conjonction = _decoupe(question)
     separes = []
     for n in seuls_noms:
         for s in seuls_statuts:
@@ -289,7 +318,7 @@ def _separes(lignes: list[dict], appels: list[tuple[str, str]], question: str) -
                 "nom": [noms[a] for a in seuls_noms if a != n],
                 "statut": [statuts[a] for a in seuls_statuts if a != s],
             }
-            if (n, s) not in ensemble and _qualifie(question, noms[n], statuts[s], autres):
+            if (n, s) not in ensemble and _qualifie(mots, conjonction, noms[n], statuts[s], autres):
                 separes.append(
                     f"nom = {noms[n][:CRITERE_MAX]} et statut = {statuts[s][:CRITERE_MAX]}"
                 )
@@ -354,11 +383,13 @@ class Trace:
     def lire_clients(self, notion_client=None) -> list[dict]:
         """La base clients, lue au premier appel ; les appels suivants, même parallèles, la
         reprennent. Une lecture en échec n'est pas gardée : un appel arrivé après réessaie."""
-        pannes = self.pannes
+        # Lu hors du verrou : atomique avec le GIL de CPython.
+        vues = self.pannes
         with self.verrou_notion:
             if self.base is None:
-                if self.pannes != pannes:  # en panne pendant qu'on attendait
-                    raise self.panne
+                if self.pannes != vues:  # en panne pendant qu'on attendait
+                    # Même objet pour tous : sans sa pile, elle ne s'allonge pas à chaque levée.
+                    raise self.panne.with_traceback(None)
                 try:
                     self.base = fetch_clients(notion_client)
                 except Exception as erreur:
