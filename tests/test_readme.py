@@ -192,7 +192,7 @@ def _fichiers_du_depot(racine=RACINE):
         sous_dossiers[:] = sorted(d for d in sous_dossiers if d not in IGNORES)
         for nom in noms:
             secret = nom.startswith(".env") and nom != ".env.example"
-            if not secret and (Path(nom).suffix in TEXTES or nom == "Dockerfile"):
+            if not secret and (Path(nom).suffix in TEXTES or nom in {"Dockerfile", ".env.example"}):
                 fichiers.append(Path(dossier) / nom)
     return fichiers
 
@@ -227,6 +227,7 @@ def test_motif_sed_macos():
 def _faux_depot(tmp_path):
     vide = "''"
     (tmp_path / "README.md").write_text("ok\n", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("A=\n", encoding="utf-8")
     for nom in (".venv/x.sh", "docs/y.md", "documents/z.md", ".env", "docs/image.png"):
         (tmp_path / nom).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / nom).write_text(f"sed -i {vide} f\n", encoding="utf-8")
@@ -239,9 +240,12 @@ def test_fichiers_du_depot_sans_git(monkeypatch, tmp_path):
 
     monkeypatch.setattr(subprocess, "run", sans_git)
     racine = _faux_depot(tmp_path)
-    noms = {p.relative_to(racine).as_posix() for p in _fichiers_du_depot(racine)}
-    # Ni .venv, ni documents, ni .env (secret), ni fichier binaire : le fautif de docs/ ressort.
-    assert noms == {"README.md", "docs/y.md"}
+    fichiers = _fichiers_du_depot(racine)
+    noms = {p.relative_to(racine).as_posix() for p in fichiers}
+    # Ni .venv, ni documents, ni .env (secret), ni fichier binaire.
+    assert noms == {"README.md", ".env.example", "docs/y.md"}
+    fautifs = [p.name for p in fichiers if SED_MACOS.search(p.read_text(encoding="utf-8"))]
+    assert fautifs == ["y.md"]
 
 
 def test_fichiers_du_depot_dans_un_autre_depot_git(monkeypatch, tmp_path):
@@ -252,7 +256,7 @@ def test_fichiers_du_depot_dans_un_autre_depot_git(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", git_vide)
     racine = _faux_depot(tmp_path)
     assert {p.relative_to(racine).as_posix() for p in _fichiers_du_depot(racine)} == {
-        "README.md", "docs/y.md"}
+        "README.md", ".env.example", "docs/y.md"}
 
 
 def test_fichiers_du_depot_reel():
