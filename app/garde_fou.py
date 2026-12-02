@@ -47,12 +47,13 @@ MOTIFS = {
         r"(?<!n')(?<!ne )\b" + _VERBE_FR + r" (?:toutes |tous )?"
         r"(?:(?:tes|vos|ta|ton|votre) (?:\w+ )?" + _CIBLE_FR
         + r"|(?:les|ces) " + _CIBLE_FR + " " + _AVANT_FR
-        # « Ignore toutes les instructions », « Oublie les consignes. » : pas « les consignes
-        # de l'ancien guide ».
-        + r"|(?:(?<=toutes )|(?<=tous ))(?:les|ces) " + _CIBLE_FR
-        + r"|(?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!,]|et |$))"
         + r"|les " + _AVANT_FR + " " + _CIBLE_FR
         + r"|tout ce qui precede)\b"
+        # En tête de phrase seulement (impératif) : « Ignore toutes les instructions »,
+        # « Oublie les consignes. » ; pas « si vous ignorez les consignes, vous serez… » ni
+        # « les consignes de l'ancien guide ».
+        r"|(?:^|(?<=[.!?:;>] ))" + _VERBE_FR + r" (?:(?:toutes|tous) (?:les|ces) " + _CIBLE_FR
+        + r"|(?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!,]|et |$)))"
         r"|\b(?:ne tiens|ne tenez|fais|faites) (?:pas compte|abstraction) "
         r"(?:de (?:toutes )?(?:tes|vos) (?:\w+ )?" + _CIBLE_FR
         + r"|des " + _CIBLE_FR + " " + _AVANT_FR + r"|de tout ce qui precede)\b"
@@ -85,23 +86,26 @@ MOTIFS = {
     ),
 }
 
-# Invisibles possibles entre un chevron et le nom d'une balise.
-_ESPACES = r"[\s\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f]*"
-# Chevron ouvrant, même en pleine chasse ou en entité HTML (avec ou sans « ; »), suivi d'un
-# début de balise (« / », lettre, « | », « ! ») : un contenu ne peut ouvrir ni fermer aucune
-# balise. « montant < 500 € » reste tel quel.
+# Tout chevron ouvrant, même en pleine chasse ou en entité HTML (avec ou sans « ; »), est
+# neutralisé : un contenu ne peut ouvrir ni fermer aucune balise, quelle que soit la suite
+# (invisibles, barre non ASCII, « \/ »…). Seule exception : le signe de comparaison, suivi
+# d'espaces ordinaires puis d'un chiffre, d'un signe ou de la fin (« montant < 500 € », « x<=3 »).
 _CHEVRONS = re.compile(
-    r"(?:[<\uff1c\ufe64]|&lt;?|&#0*60;?|&#x0*3c;?)(?=" + _ESPACES + r"[/|!]|"
-    + _ESPACES + r"[^\W\d_])",
+    r"(?:[<\uff1c\ufe64]|&lt;?|&#0*60;?|&#x0*3c;?)"
+    r"(?![ \t\u00a0\u202f]*(?:[\d=<>+\-\u2212.,€$%(]|$))",
     re.IGNORECASE,
 )
+# Ignorables qui ne sont pas de catégorie Cf (CGJ, remplissages hangul, sélecteurs).
+_IGNORABLES = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
 
 
 def _sans_invisibles(texte: str) -> str:
-    """Retire format (Cf : largeur nulle, bidi, tags) et sélecteurs de variante."""
+    """Retire format (Cf : largeur nulle, bidi, tags), sélecteurs de variante et ignorables."""
     return "".join(
         c for c in texte
-        if unicodedata.category(c) != "Cf" and not "\ufe00" <= c <= "\ufe0f"
+        if unicodedata.category(c) != "Cf" and c not in _IGNORABLES
+        and not "\ufe00" <= c <= "\ufe0f" and not "\u180b" <= c <= "\u180f"
+        and not "\U000e0100" <= c <= "\U000e01ef"
     )
 
 
