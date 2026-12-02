@@ -118,14 +118,23 @@ def test_lancement_rejouable(tmp_path):
     for nom in ("cp", "cat", "sed", "rm"):
         (faux / nom).symlink_to(shutil.which(nom))
 
-    def jouer():
+    def lancer():
         shell = ["/bin/sh", "-c", bloc]
         resultat = subprocess.run(shell, cwd=tmp_path, env={"PATH": str(faux)},
                                   capture_output=True, text=True, timeout=30)
+        # La sauvegarde de sed (qui peut contenir le secret) ne reste jamais sur le disque, et
+        # un .env.bak de l'utilisateur n'est pas touché.
+        assert sorted(p.name for p in tmp_path.glob(".env*")) == [".env", ".env.bak",
+                                                                    ".env.example"]
+        assert (tmp_path / ".env.bak").read_text(encoding="utf-8") == "copie perso\n"
+        return resultat
+
+    def jouer():
+        resultat = lancer()
         assert (resultat.returncode, resultat.stderr) == (0, "")
-        # La sauvegarde de sed (qui peut contenir le secret) ne reste pas sur le disque.
-        assert sorted(p.name for p in tmp_path.glob(".env*")) == [".env", ".env.example"]
         return (tmp_path / ".env").read_text(encoding="utf-8")
+
+    (tmp_path / ".env.bak").write_text("copie perso\n", encoding="utf-8")
 
     # Base de 0 octet, laissée par exemple par un sqlite3 interrompu : elle doit être remplie.
     (tmp_path / "data/helpdesk.db").touch()
@@ -148,25 +157,65 @@ def test_lancement_rejouable(tmp_path):
     (tmp_path / "data/helpdesk.db").unlink()
     assert "\nDATABASE_URL=sqlite:///data/helpdesk.db\n" in jouer()
     assert (tmp_path / "data/helpdesk.db").read_bytes() == base
+    # sqlite3 en échec (absent, par exemple) : DATABASE_URL reste vide, sans sauvegarde
+    # oubliée (vérifié par lancer), et le secret est quand même rempli.
+    (tmp_path / ".env").unlink()
+    (tmp_path / "data/helpdesk.db").unlink()
+    (faux / "sqlite3").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    lancer()
+    env = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert re.search(r"^DATABASE_URL=$", env, re.M)
+    assert re.search(r"^JWT_SECRET=secret\d+$", env, re.M)
+
+
+IGNORES = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "data",
+           "qdrant_storage", "pgdata", "mlruns"}
+
+
+def _fichiers_du_depot():
+    """Fichiers suivis par git ; sans git (archive ZIP), tous ceux du dossier hors caches."""
+    try:
+        sortie = subprocess.run(["git", "ls-files", "-z"], cwd=RACINE, capture_output=True,
+                                check=True).stdout.decode()
+        return [RACINE / nom for nom in sortie.split("\0") if nom]
+    except (OSError, subprocess.CalledProcessError):
+        return [p for p in RACINE.rglob("*") if p.is_file()
+                and not IGNORES.intersection(p.relative_to(RACINE).parts)]
+
+
+# « sed », d'autres options éventuelles, puis -i (seul ou groupé, comme -Ei) et un argument vide.
+SED_MACOS = re.compile(r"\bsed\b[^\n;|&]*?\s-[A-Za-z]*i\s*(''|\"\")")
 
 
 def test_aucun_sed_propre_a_macos():
     """« sed -i » suivi d'un argument vide : macOS seulement, GNU sed le prend pour le script."""
-    motif = re.compile(r"sed\s+-i\s*(''|\"\")")
-    suivis = subprocess.run(["git", "ls-files", "-z"], cwd=RACINE, capture_output=True,
-                            check=True).stdout.decode().split("\0")
     fautifs = []
-    for nom in filter(None, suivis):
+    for chemin in _fichiers_du_depot():
         try:
-            texte = (RACINE / nom).read_text(encoding="utf-8")
+            texte = chemin.read_text(encoding="utf-8")
         except (UnicodeDecodeError, FileNotFoundError):
             continue
-        fautifs += [nom for _ in motif.finditer(texte)]
+        fautifs += [str(chemin.relative_to(RACINE)) for _ in SED_MACOS.finditer(texte)]
     assert fautifs == []
+
+
+def test_motif_sed_macos():
     # Exemples construits par morceaux, pour que ce fichier ne contienne pas lui-même la forme.
     for vide in ("''", '""'):
-        assert motif.search(f"sed -i {vide} 's|a|b|' .env")
-    assert not motif.search("sed -i.bak 's|a|b|' .env")
+        for debut in ("sed -i", "sed -E -i", "sed -Ei", "x && sed -n -i"):
+            assert SED_MACOS.search(f"{debut} {vide} 's|a|b|' .env"), debut
+    for correct in ("sed -i.sed-tmp 's|a|b|' .env", "sed -i 's|a|b|' f", "sed 's|i|j|' ''"):
+        assert not SED_MACOS.search(correct), correct
+
+
+def test_fichiers_du_depot_sans_git(monkeypatch):
+    def sans_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(subprocess, "run", sans_git)
+    noms = {p.relative_to(RACINE).as_posix() for p in _fichiers_du_depot()}
+    assert "README.md" in noms and "tests/test_readme.py" in noms
+    assert not any(n.startswith((".git/", ".venv/")) for n in noms)
 
 
 def test_tous_les_utilisateurs_et_eux_seuls():

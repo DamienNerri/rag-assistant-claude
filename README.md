@@ -68,7 +68,7 @@ Niveaux définis dans [`acces.json`](acces.json). Document absent ou interdit : 
 
 ## 5. Lancement
 
-Prérequis : Docker, Ollama, ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
+Prérequis : Docker, Ollama, `sqlite3` et `openssl` (fournis avec macOS ; sous Debian ou Ubuntu : `sudo apt install sqlite3`), ports 6333 et 8000 libres. Essayé sur Mac ; Linux non vérifié. Sans `JWT_SECRET`, la connexion est refusée (503). Pour se passer du helpdesk, sauter toute la ligne `sqlite3`. Cloner une seule fois :
 
 ```bash
 git clone https://github.com/DamienNerri/rag-assistant-claude && cd rag-assistant-claude
@@ -79,8 +79,8 @@ Puis, dans le dossier du dépôt (bloc rejouable : `.env` et la base déjà remp
 ```bash
 ollama pull qwen3.5:9b && ollama pull embeddinggemma
 [ -f .env ] || cp .env.example .env
-[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i.bak 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env && rm .env.bak
-sed -i.bak 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env && rm .env.bak
+[ -s data/helpdesk.db ] || sqlite3 data/helpdesk.db < data/helpdesk.sql && sed -i.sed-tmp 's|^DATABASE_URL=$|DATABASE_URL=sqlite:///data/helpdesk.db|' .env && rm .env.sed-tmp
+sed -i.sed-tmp 's|^JWT_SECRET=$|JWT_SECRET='"$(openssl rand -hex 32)"'|' .env && rm .env.sed-tmp
 docker compose up --build
 ```
 
