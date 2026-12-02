@@ -20,7 +20,7 @@ from uuid import uuid4
 import httpx
 from langchain.agents import create_agent
 from langchain.agents.middleware import wrap_model_call, wrap_tool_call
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
 from notion_client.errors import NotionClientErrorBase
@@ -114,12 +114,19 @@ def _resultats_encadres(request, handler):
     """
     if not any(isinstance(m, ToolMessage) for m in request.messages):
         return handler(request)
+    # Le modèle revoit tout l'historique à chaque appel de la boucle : seuls les résultats
+    # arrivés depuis sa dernière réponse sont nouveaux et journalisés. Chaque tool_call_id
+    # n'a qu'un résultat, qui n'est donc journalisé qu'une fois (les plus anciens l'ont été
+    # à l'appel précédent ; chaque question repart d'un historique vide).
+    derniere = max(
+        (i for i, m in enumerate(request.messages) if isinstance(m, AIMessage)), default=-1
+    )
     messages = []
-    for message in request.messages:
+    for i, message in enumerate(request.messages):
         if isinstance(message, ToolMessage):
             contenu = message.content
             texte = contenu if isinstance(contenu, str) else str(message.text)
-            motifs = detecter(texte)
+            motifs = detecter(texte) if i > derniere else []
             if motifs:
                 signaler(f"le résultat de l'outil {message.name or 'inconnu'}", motifs)
             message = message.model_copy(update={"content": encadrer(texte)})
