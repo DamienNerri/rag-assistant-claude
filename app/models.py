@@ -134,10 +134,11 @@ def get_chat_model():
     return ChatOpenAI(model=config.OPENAI_MODEL, temperature=0, timeout=config.REQUEST_TIMEOUT)
 
 
-# Habillage toléré devant « Doc » : espaces, puce (- * • +), citation (>), numéro (« 1. », « 2) »).
-_DEBUT_LIGNE = r"^[\s>*•+-]*(?:\d+[.)]\s*)?"
+# Habillage toléré devant « Doc » : espaces, puce (- * • +), citation (>), titre (#), tableau (|),
+# numéro (« 1. », « 2) »).
+_DEBUT_LIGNE = r"^[\s>*•+#|-]*(?:\d+[.)]\s*)?"
 _LIGNE_CLASSEMENT = re.compile(
-    _DEBUT_LIGNE + r"Doc\s*:\s*(\d+)\s*,\s*Relevance\s*:\s*([\d.]+)", re.I
+    _DEBUT_LIGNE + r"Doc\s*:\s*(\d+)\s*,\s*Relevance\s*:\s*([\d.]+)", re.I | re.ASCII
 )
 
 
@@ -169,11 +170,7 @@ def _rerank_llm(top_n: int, llm):
     from llama_index.core.postprocessor import LLMRerank
 
     class RerankLLM(LLMRerank):
-        def _postprocess_nodes(self, nodes, query_bundle=None):
-            try:
-                classes = super()._postprocess_nodes(nodes, query_bundle)
-            except (ValueError, IndexError):
-                classes = []
+        def _repli(self, classes, nodes):
             # Rien de classé (réponse hors format, ou vide) : on garde la recherche telle quelle
             # plutôt que de répondre « introuvable », mais on le dit : sinon le reranking
             # devient inopérant sans que personne ne le voie.
@@ -183,6 +180,20 @@ def _rerank_llm(top_n: int, llm):
                     "ordre de la recherche gardé.", len(nodes)
                 )
             return classes or nodes[: self.top_n]
+
+        def _postprocess_nodes(self, nodes, query_bundle=None):
+            try:
+                classes = super()._postprocess_nodes(nodes, query_bundle)
+            except (ValueError, IndexError):
+                classes = []
+            return self._repli(classes, nodes)
+
+        async def _apostprocess_nodes(self, nodes, query_bundle=None):
+            try:
+                classes = await super()._apostprocess_nodes(nodes, query_bundle)
+            except (ValueError, IndexError):
+                classes = []
+            return self._repli(classes, nodes)
 
     return RerankLLM(top_n=top_n, llm=llm, parse_choice_select_answer_fn=lire_classement)
 

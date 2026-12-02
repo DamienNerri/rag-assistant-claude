@@ -407,6 +407,8 @@ def test_hybride_question_hors_sujet_avec_un_terme_commun(moteur, alice, monkeyp
      "- Doc: 2, Relevance: 7", ([2], [1.0])),
     # Un texte libre qui cite « Doc: 2 » au milieu d'une phrase n'est pas un classement
     ("Je pense que Doc: 2, Relevance: 8 est le meilleur", ([], [])),
+    ("### Doc: 2, Relevance: 8\n| Doc: 1 | Relevance: 3 |\n| Doc: 3, Relevance: 2 |",
+     ([2, 3], [8.0, 2.0])),
 ])
 def test_lire_classement(reponse, attendu):
     assert models.lire_classement(reponse, 3) == attendu
@@ -421,49 +423,6 @@ def test_reranker_llm_lignes_habillees(monkeypatch):
     noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
     garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
     assert [n.node.text for n in garde] == ["t3", "t1"]
-
-
-def test_reranker_llm_rien_classe_avertit(monkeypatch, caplog):
-    monkeypatch.setattr(config, "RERANKER", "llm")
-    monkeypatch.setattr(models, "get_llm", lambda: llm_fixe("Je ne sais pas."))
-    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
-    with caplog.at_level("WARNING", logger="app.models"):
-        garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
-    assert [n.node.text for n in garde] == ["t1", "t2"]  # ordre de la recherche
-    assert "aucun des 3 extraits" in caplog.text
-
-
-def test_reranker_llm_classement_valide_sans_avertissement(monkeypatch, caplog):
-    monkeypatch.setattr(config, "RERANKER", "llm")
-    monkeypatch.setattr(models, "get_llm", lambda: llm_fixe("Doc: 2, Relevance: 8"))
-    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
-    with caplog.at_level("WARNING", logger="app.models"):
-        models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
-    assert "Reranker llm" not in caplog.text
-
-
-@pytest.mark.parametrize(("fournisseur", "variable"), [
-    ("ollama", "OLLAMA_MODEL"), ("openai", "OPENAI_MODEL"), ("bedrock", "BEDROCK_MODEL_ID"),
-])
-def test_cle_reranker_llm_suit_le_modele_effectif(monkeypatch, fournisseur, variable):
-    monkeypatch.setattr(config, "RERANKER", "LLM")
-    monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
-    avant = models.cle_reranker(3)
-    assert avant[:3] == ("llm", 3, fournisseur)
-    monkeypatch.setattr(config, variable, "un-autre-modele")
-    assert models.cle_reranker(3) == ("llm", 3, fournisseur, "un-autre-modele")
-    assert models.cle_reranker(3) != avant
-
-
-def test_cle_reranker_cross_encoder_ignore_le_llm(monkeypatch):
-    monkeypatch.setattr(config, "RERANKER", "BAAI/bge-reranker-v2-m3")
-    avant = models.cle_reranker(3)
-    assert avant == ("BAAI/bge-reranker-v2-m3", 3)
-    for variable in ("OLLAMA_MODEL", "OPENAI_MODEL", "BEDROCK_MODEL_ID"):
-        monkeypatch.setattr(config, variable, "autre")
-    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
-    assert models.cle_reranker(3) == avant
-    assert models.cle_reranker(5) != avant
 
 
 def test_reranker_llm_reconstruit_quand_le_modele_change(

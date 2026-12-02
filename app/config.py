@@ -134,7 +134,11 @@ TOKEN_RATE_PER_LOGIN = _int("TOKEN_RATE_PER_LOGIN", 5, minimum=1)
 # --- RAG ---------------------------------------------------------------------
 # Au moins 1 : app/creux.py divise par la longueur moyenne d'un chunk
 CHUNK_SIZE = _int("CHUNK_SIZE", 256, minimum=1)
-CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30)
+CHUNK_OVERLAP = _int("CHUNK_OVERLAP", 30, minimum=0)
+if CHUNK_OVERLAP >= CHUNK_SIZE:
+    raise ValueError(
+        f"CHUNK_OVERLAP ({CHUNK_OVERLAP}) doit être inférieur à CHUNK_SIZE ({CHUNK_SIZE})"
+    )
 # Titre de section recopié dans les métadonnées : au-delà, il dépasserait CHUNK_SIZE
 SECTION_MAX_CHARS = _int("SECTION_MAX_CHARS", 120)
 TOP_K = _int("TOP_K", 3)
