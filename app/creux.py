@@ -6,7 +6,15 @@ La recherche vectorielle rate les termes exacts (codes, références, noms propr
 chunk qui contient « 4246 » ou « 2026-14 » remonte si la question les cite.
 
 Le filtre de droits est passé par LlamaIndex à la requête creuse comme à la dense : un chunk
-interdit ne remonte jamais, même par un terme exact.
+interdit ne remonte jamais, même par un terme exact. L'IDF, lui, est calculé par Qdrant sur
+toute la collection, documents interdits compris : il influe très peu sur le classement des
+extraits permis (la fusion ne garde que des rangs), sans jamais rien en montrer.
+
+Limites : le seuil de similarité ne filtre que la partie dense. Un extrait permis qui partage
+un seul terme avec la question passe par BM25 ; c'est alors au LLM de refuser (« Je ne trouve
+pas… »), et la réponse sans document ne s'arrête plus avant lui. Le score affiché n'est plus
+un cosinus : 1 pour un extrait premier dans les deux recherches, 0,5 pour un premier d'une
+seule.
 """
 
 import re
@@ -16,9 +24,11 @@ from collections import Counter
 
 from app import config
 
-# Paramètres classiques de BM25. LONGUEUR_MOYENNE : mots d'un chunk moyen (CHUNK_SIZE de 256
-# tokens). Elle est fixe : la vraie moyenne n'est connue qu'une fois tout l'index écrit.
-K1, B, LONGUEUR_MOYENNE = 1.2, 0.75, 120
+# Paramètres classiques de BM25.
+K1, B = 1.2, 0.75
+# Longueur moyenne d'un chunk, en termes : environ 0,47 terme par token (120 pour CHUNK_SIZE
+# 256, sans les mots vides). Estimée : la vraie moyenne n'est connue qu'une fois l'index écrit.
+TERMES_PAR_TOKEN = 0.47
 # Fusion par rangs réciproques (RRF) : 60 est la constante usuelle.
 RRF_K = 60
 
@@ -63,7 +73,7 @@ def encoder_documents(textes: list[str]) -> tuple[list[list[int]], list[list[flo
     for texte in textes:
         compte = Counter(termes(texte))
         longueur = sum(compte.values())
-        norme = K1 * (1 - B + B * longueur / LONGUEUR_MOYENNE)
+        norme = K1 * (1 - B + B * longueur / (config.CHUNK_SIZE * TERMES_PAR_TOKEN))
         poids: dict[int, float] = {}
         for terme, frequence in compte.items():
             i = indice(terme)

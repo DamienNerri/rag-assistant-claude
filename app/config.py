@@ -147,6 +147,8 @@ if RECHERCHE not in ("vectoriel", "hybride"):
 # le nom d'un cross-encoder sentence-transformers (paquet à installer à part, modèle téléchargé
 # depuis Hugging Face). On récupère RERANK_CANDIDATS extraits, le reranker en garde TOP_K.
 RERANKER = _str("RERANKER")
+if RERANKER.lower() == "aucun":  # la valeur qu'affichent le banc et MLflow
+    RERANKER = ""
 RERANK_CANDIDATS = _int("RERANK_CANDIDATS", 10, minimum=1)
 
 # Même message qu'un document soit absent ou interdit : on ne révèle jamais

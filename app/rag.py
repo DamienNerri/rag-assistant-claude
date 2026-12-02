@@ -94,15 +94,23 @@ def options_recherche(top_k: int) -> dict:
     return options
 
 
-def postprocesseurs(top_k: int) -> list:
+def postprocesseurs(top_k: int, rerankers: dict | None = None) -> list:
     """Seuil puis reranker. En hybride, le seuil (un cosinus) est déjà appliqué aux résultats
-    denses avant la fusion (app/creux.py) : les scores fusionnés ne sont pas des cosinus."""
+    denses avant la fusion (app/creux.py) : les scores fusionnés ne sont pas des cosinus.
+
+    `rerankers` garde les rerankers déjà construits : un cross-encoder n'est chargé qu'une fois.
+    """
     liste = []
     if config.RECHERCHE == "vectoriel":
         liste.append(SimilarityPostprocessor(similarity_cutoff=config.SIMILARITY_CUTOFF))
-    reranker = get_reranker(top_k)
-    if reranker is not None:
-        liste.append(reranker)
+    if not config.RERANKER:
+        return liste
+    cle = (config.RERANKER, top_k, config.LLM_PROVIDER, config.OLLAMA_MODEL)
+    rerankers = {} if rerankers is None else rerankers
+    if cle not in rerankers:
+        rerankers[cle] = get_reranker(top_k)
+    if rerankers[cle] is not None:
+        liste.append(rerankers[cle])
     return liste
 
 
@@ -116,6 +124,7 @@ class RagEngine:
         self.index = build_index(
             reindex=reindex, backend=backend, embed_model=Settings.embed_model
         )
+        self._rerankers: dict = {}
 
     def ask(self, question: str, user: User) -> Answer:
         """Répond à partir des seuls extraits accessibles à `user` et au-dessus du seuil."""
@@ -126,7 +135,7 @@ class RagEngine:
         moteur = self.index.as_query_engine(
             llm=Settings.llm,
             filters=access_filter(user),
-            node_postprocessors=postprocesseurs(config.TOP_K),
+            node_postprocessors=postprocesseurs(config.TOP_K, self._rerankers),
             **options_recherche(config.TOP_K),
             text_qa_template=QA_PROMPT,
             refine_template=REFINE_PROMPT,

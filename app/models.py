@@ -5,6 +5,8 @@ par la variable LLM_PROVIDER, sans toucher au code. Les bibliothèques des fourn
 sont importées DANS les fonctions, pour ne charger que celle qui sert.
 """
 
+import re
+
 from app import config
 
 FOURNISSEURS = ("ollama", "bedrock", "openai")
@@ -129,6 +131,26 @@ def get_chat_model():
     return ChatOpenAI(model=config.OPENAI_MODEL, temperature=0, timeout=config.REQUEST_TIMEOUT)
 
 
+def lire_classement(reponse: str, nb_choix: int) -> tuple[list[int], list[float]]:
+    """Lignes « Doc: 3, Relevance: 9 » du LLM : numéros valides (1 à nb_choix), chacun une
+    seule fois, dans l'ordre donné. Le reste est ignoré : un « Doc: 0 » viserait le dernier
+    extrait (index -1), un numéro répété dupliquerait un extrait."""
+    numeros, pertinences = [], []
+    for ligne in reponse.splitlines():
+        trouve = re.match(r"\s*Doc\s*:\s*(\d+)\s*,\s*Relevance\s*:\s*([\d.]+)", ligne, re.I)
+        if not trouve:
+            continue
+        numero = int(trouve[1])
+        try:
+            pertinence = float(trouve[2])
+        except ValueError:
+            continue
+        if 1 <= numero <= nb_choix and numero not in numeros:
+            numeros.append(numero)
+            pertinences.append(pertinence)
+    return numeros, pertinences
+
+
 def _rerank_llm(top_n: int, llm):
     """LLMRerank qui ne fait jamais échouer la question : si le LLM répond hors format, on
     garde l'ordre de la recherche (les `top_n` premiers)."""
@@ -144,7 +166,7 @@ def _rerank_llm(top_n: int, llm):
             # plutôt que de répondre « introuvable ».
             return classes or nodes[: self.top_n]
 
-    return RerankLLM(top_n=top_n, llm=llm)
+    return RerankLLM(top_n=top_n, llm=llm, parse_choice_select_answer_fn=lire_classement)
 
 
 def get_reranker(top_n: int):
@@ -167,7 +189,8 @@ def get_reranker(top_n: int):
         ) from None
     from llama_index.core.postprocessor import SentenceTransformerRerank
 
-    return SentenceTransformerRerank(model=nom, top_n=top_n)
+    # Jamais de code venu du dépôt Hugging Face du modèle : seulement ses poids.
+    return SentenceTransformerRerank(model=nom, top_n=top_n, trust_remote_code=False)
 
 
 def get_embed_model():

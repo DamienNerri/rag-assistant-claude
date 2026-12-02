@@ -174,14 +174,22 @@ def main() -> int:
     from app.access import get_user
     from app.ingest import build_index
     from app.loaders import SOURCE_HELPDESK
-    from app.vector_stores import get_backend
+    from app.vector_stores import RechercheError, get_backend
 
-    backend = get_backend()
+    try:
+        backend = get_backend()
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
     # Sans index, build_index indexerait tous les documents : une mesure ne modifie rien.
     if not backend.exists():
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
-    index = build_index(backend=backend)
+    try:
+        index = build_index(backend=backend)
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
     questions = lire_questions()
     if not config.DATABASE_URL and any(q["source"] == SOURCE_HELPDESK for q in questions):
         print(
@@ -197,6 +205,12 @@ def main() -> int:
         )
         return 1
     print(rapport(mesures))
+    if config.RECHERCHE == "hybride":
+        print(
+            "RECHERCHE=hybride : ces scores sont ceux de la recherche dense. En hybride, le seuil "
+            "ne filtre que la partie dense ; un extrait qui partage un terme avec la question "
+            "passe par BM25, et c'est au LLM de refuser."
+        )
     return 0
 
 

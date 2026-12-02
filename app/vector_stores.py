@@ -186,13 +186,13 @@ class PgVectorBackend:
     def __init__(self, engine=None, collection_name: str | None = None):
         from sqlalchemy import create_engine
 
-        # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 octets de
-        # PostgreSQL, et un autre index ne doit pas porter le nom de la table de travail.
         if config.RECHERCHE == "hybride":
             raise RechercheError(
                 "RECHERCHE=hybride demande VECTOR_STORE=qdrant : avec pgvector, la recherche "
                 "reste vectorielle (RECHERCHE=vectoriel)."
             )
+        # L'index de la table de travail, <nom>__n_idx_1, doit tenir dans les 63 octets de
+        # PostgreSQL, et un autre index ne doit pas porter le nom de la table de travail.
         nom = collection_name or config.COLLECTION_NAME
         octets = len(nom.lower().encode())
         if octets > PG_NOM_MAX or nom.lower().endswith(PG_TRAVAIL) or "%" in nom:

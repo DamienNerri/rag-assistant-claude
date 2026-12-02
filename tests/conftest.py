@@ -69,6 +69,9 @@ def _sans_base_sql(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DATABASE_URL", "")
     monkeypatch.setattr(config, "JWT_SECRET", "")
     monkeypatch.setattr(config, "AUDIT_DB_URL", f"sqlite:///{tmp_path / 'audit.db'}")
+    # Ni le mode de recherche ni le reranker du .env (RERANKER=llm appellerait Ollama).
+    monkeypatch.setattr(config, "RECHERCHE", "vectoriel")
+    monkeypatch.setattr(config, "RERANKER", "")
 
 
 @pytest.fixture

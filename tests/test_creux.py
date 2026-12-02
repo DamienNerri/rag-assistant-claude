@@ -358,3 +358,109 @@ def test_recherche_invalide(monkeypatch):
 def test_backend_qdrant_vectoriel_par_defaut(memory_backend):
     store = QdrantBackend(client=memory_backend.client, collection_name="x")._store("x")
     assert not store.enable_hybrid
+
+
+# --- Corrections de la review 1 ------------------------------------------------------------
+
+def test_reranker_construit_une_seule_fois(mock_models, memory_backend, alice, monkeypatch):
+    documents = [make_document(f"Texte {i}.", (i,), source=f"{i}.txt", niveau="public")
+                 for i in range(4)]
+    monkeypatch.setattr(ingest, "load_all", lambda: documents)
+    moteur = RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+    construits = []
+    monkeypatch.setattr(config, "RERANKER", "faux")
+    monkeypatch.setattr(
+        rag, "get_reranker", lambda top_n: construits.append(top_n) or FauxReranker(top_n=top_n)
+    )
+    for _ in range(3):
+        moteur.ask("Texte ?", alice)
+    assert construits == [config.TOP_K]
+    # Un autre modèle (le banc change OLLAMA_MODEL) : un autre reranker.
+    monkeypatch.setattr(config, "OLLAMA_MODEL", "autre")
+    moteur.ask("Texte ?", alice)
+    assert len(construits) == 2
+
+
+def test_hybride_question_hors_sujet_avec_un_terme_commun(moteur, alice, monkeypatch):
+    """Limite documentée : un seul terme commun suffit à BM25, le seuil ne filtre que la dense.
+    L'extrait atteint le LLM, qui doit refuser ; il ne vient jamais d'un document interdit."""
+    monkeypatch.setattr(config, "SIMILARITY_CUTOFF", 1.01)  # la dense ne garde rien
+    reponse = moteur.ask("Combien de jours de congés sur Mars ?", alice)
+    assert reponse.sources and reponse.sources[0].startswith("pub2.txt")
+    assert SECRET not in reponse.contexts
+
+
+@pytest.mark.parametrize(("reponse", "attendu"), [
+    ("Doc: 2, Relevance: 8\nDoc: 1, Relevance: 3", ([2, 1], [8.0, 3.0])),
+    ("Doc: 0, Relevance: 9\nDoc: 4, Relevance: 9\nDoc: 1, Relevance: 2", ([1], [2.0])),
+    ("Doc: 1, Relevance: 5\nDoc: 1, Relevance: 9", ([1], [5.0])),
+    ("doc : 3 , relevance : 7.5\nbla\nDoc: x, Relevance: 1", ([3], [7.5])),
+    ("", ([], [])),
+])
+def test_lire_classement(reponse, attendu):
+    assert models.lire_classement(reponse, 3) == attendu
+
+
+def test_reranker_llm_partiellement_valide(monkeypatch):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(
+        models, "get_llm", lambda: llm_fixe("Doc: 0, Relevance: 9\nDoc: 2, Relevance: 7\n"
+                                            "Doc: 2, Relevance: 7\nDoc: 9, Relevance: 9")
+    )
+    noeuds = [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
+    garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert [n.node.text for n in garde] == ["t2"]  # ni le dernier (Doc: 0), ni de doublon
+
+
+def test_cross_encoder_sans_code_distant(monkeypatch):
+    import types
+
+    recus = {}
+
+    class FauxCrossEncoder:
+        def __init__(self, model, **kwargs):
+            recus.update(kwargs, model=model)
+
+    module = types.ModuleType("sentence_transformers")
+    module.CrossEncoder = FauxCrossEncoder
+    monkeypatch.setitem(sys.modules, "sentence_transformers", module)
+    # Sans torch dans les tests : pas de détection du processeur graphique.
+    monkeypatch.setattr(
+        "llama_index.core.postprocessor.sbert_rerank.infer_torch_device", lambda: "cpu"
+    )
+    monkeypatch.setattr(config, "RERANKER", "BAAI/bge-reranker-v2-m3")
+    reranker = models.get_reranker(3)
+    assert reranker.top_n == 3
+    assert recus["model"] == "BAAI/bge-reranker-v2-m3"
+    assert recus["trust_remote_code"] is False
+
+
+def test_reranker_aucun(monkeypatch):
+    import importlib
+
+    monkeypatch.setenv("RERANKER", "Aucun")
+    try:
+        assert importlib.reload(config).RERANKER == ""
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+def test_longueur_moyenne_suit_chunk_size(monkeypatch):
+    texte = "4246 " + "mot " * 200
+    avant = creux.encoder_documents([texte])[1][0]
+    monkeypatch.setattr(config, "CHUNK_SIZE", 1024)
+    apres = creux.encoder_documents([texte])[1][0]
+    assert all(a < b for a, b in zip(avant, apres, strict=True))  # chunk relativement plus court
+
+
+def test_run_eval_et_calibrage_messages_de_recherche(monkeypatch, capsys):
+    from eval import calibrer_seuil, run_eval
+
+    def refuse():
+        raise RechercheError("RECHERCHE=hybride demande VECTOR_STORE=qdrant")
+
+    monkeypatch.setattr("app.vector_stores.get_backend", refuse)
+    assert run_eval.main() == 1
+    assert calibrer_seuil.main() == 1
+    assert capsys.readouterr().out.count("VECTOR_STORE=qdrant") == 2
