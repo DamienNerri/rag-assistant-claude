@@ -5,9 +5,12 @@ par la variable LLM_PROVIDER, sans toucher au code. Les bibliothèques des fourn
 sont importées DANS les fonctions, pour ne charger que celle qui sert.
 """
 
+import logging
 import re
 
 from app import config
+
+logger = logging.getLogger(__name__)
 
 FOURNISSEURS = ("ollama", "bedrock", "openai")
 # Préfixes de région des profils d'inférence Bedrock (« eu.mistral… »).
@@ -131,13 +134,23 @@ def get_chat_model():
     return ChatOpenAI(model=config.OPENAI_MODEL, temperature=0, timeout=config.REQUEST_TIMEOUT)
 
 
+# Habillage toléré devant « Doc » : espaces, puce (- * • +), citation (>), titre (#), tableau (|),
+# numéro (« 1. », « 2) »).
+_DEBUT_LIGNE = r"^[\s>*•+#|-]*(?:[0-9]+[.)]\s*)?"
+_LIGNE_CLASSEMENT = re.compile(
+    _DEBUT_LIGNE + r"Doc\s*:\s*([0-9]+)\s*,\s*Relevance\s*:\s*([0-9.]+)", re.I
+)
+
+
 def lire_classement(reponse: str, nb_choix: int) -> tuple[list[int], list[float]]:
     """Lignes « Doc: 3, Relevance: 9 » du LLM : numéros valides (1 à nb_choix), chacun une
-    seule fois, dans l'ordre donné. Le reste est ignoré : un « Doc: 0 » viserait le dernier
-    extrait (index -1), un numéro répété dupliquerait un extrait."""
+    seule fois, dans l'ordre donné. Les lignes habillées sont lues aussi : « - Doc: 2, … »,
+    « 1. Doc: 2, … », « **Doc: 2**, … » (le gras et l'italique Markdown sont retirés).
+    Le reste est ignoré : un « Doc: 0 » viserait le dernier extrait (index -1), un numéro
+    répété dupliquerait un extrait."""
     numeros, pertinences = [], []
     for ligne in reponse.splitlines():
-        trouve = re.match(r"\s*Doc\s*:\s*(\d+)\s*,\s*Relevance\s*:\s*([\d.]+)", ligne, re.I)
+        trouve = _LIGNE_CLASSEMENT.match(re.sub(r"[*_`]", "", ligne))
         if not trouve:
             continue
         numero = int(trouve[1])
@@ -153,20 +166,48 @@ def lire_classement(reponse: str, nb_choix: int) -> tuple[list[int], list[float]
 
 def _rerank_llm(top_n: int, llm):
     """LLMRerank qui ne fait jamais échouer la question : si le LLM répond hors format, on
-    garde l'ordre de la recherche (les `top_n` premiers)."""
+    garde l'ordre de la recherche (les `top_n` premiers) et on le signale dans le log."""
     from llama_index.core.postprocessor import LLMRerank
 
     class RerankLLM(LLMRerank):
+        def _repli(self, classes, nodes):
+            # Rien de classé (réponse hors format, ou vide) : on garde la recherche telle quelle
+            # plutôt que de répondre « introuvable », mais on le dit : sinon le reranking
+            # devient inopérant sans que personne ne le voie.
+            if not classes and nodes:
+                logger.warning(
+                    "Reranker llm : le LLM n'a classé aucun des %d extraits, "
+                    "ordre de la recherche gardé.", len(nodes)
+                )
+            return classes or nodes[: self.top_n]
+
         def _postprocess_nodes(self, nodes, query_bundle=None):
             try:
                 classes = super()._postprocess_nodes(nodes, query_bundle)
             except (ValueError, IndexError):
                 classes = []
-            # Rien de classé (réponse hors format, ou vide) : on garde la recherche telle quelle
-            # plutôt que de répondre « introuvable ».
-            return classes or nodes[: self.top_n]
+            return self._repli(classes, nodes)
+
+        async def _apostprocess_nodes(self, nodes, query_bundle=None):
+            try:
+                classes = await super()._apostprocess_nodes(nodes, query_bundle)
+            except (ValueError, IndexError):
+                classes = []
+            return self._repli(classes, nodes)
 
     return RerankLLM(top_n=top_n, llm=llm, parse_choice_select_answer_fn=lire_classement)
+
+
+def cle_reranker(top_n: int) -> tuple:
+    """Ce dont dépend le reranker de RERANKER : clé du cache de app/rag.py.
+
+    « llm » dépend du fournisseur et de son modèle effectif (OLLAMA_MODEL, OPENAI_MODEL ou
+    BEDROCK_MODEL_ID) ; un cross-encoder ne dépend pas du LLM : on ne le recharge pas quand
+    seul le LLM change.
+    """
+    if config.RERANKER.lower() == "llm":
+        return ("llm", top_n, *fournisseur_et_modele())
+    return (config.RERANKER, top_n)
 
 
 def get_reranker(top_n: int):

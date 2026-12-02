@@ -176,3 +176,93 @@ def test_get_backend_qdrant(monkeypatch):
 def test_mock_models(mock_models):
     assert type(mock_models.llm).__name__ == "MockLLM"
     assert len(mock_models.embed_model.get_text_embedding("test")) == config.EMBED_DIM
+
+
+def _llm_fixe(texte: str):
+    """Faux LLM qui répond toujours `texte` (en synchrone et en asynchrone)."""
+    from llama_index.core.llms import CompletionResponse, MockLLM
+
+    class LLMFixe(MockLLM):
+        def complete(self, prompt, formatted=False, **kwargs):
+            return CompletionResponse(text=texte)
+
+        async def acomplete(self, prompt, formatted=False, **kwargs):
+            return CompletionResponse(text=texte)
+
+    return LLMFixe()
+
+
+def _noeuds():
+    from llama_index.core.schema import NodeWithScore, TextNode
+
+    return [NodeWithScore(node=TextNode(text=f"t{i}"), score=1.0) for i in range(1, 4)]
+
+
+# --- Reranker llm (TKT-40) ---------------------------------------------------------------
+
+def test_reranker_llm_rien_classe_avertit(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: _llm_fixe("Je ne sais pas."))
+    noeuds = _noeuds()
+    with caplog.at_level("WARNING", logger="app.models"):
+        garde = models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert [n.node.text for n in garde] == ["t1", "t2"]  # ordre de la recherche
+    assert "aucun des 3 extraits" in caplog.text
+
+
+def test_reranker_llm_classement_valide_sans_avertissement(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: _llm_fixe("Doc: 2, Relevance: 8"))
+    noeuds = _noeuds()
+    with caplog.at_level("WARNING", logger="app.models"):
+        models.get_reranker(2).postprocess_nodes(noeuds, query_str="q")
+    assert "Reranker llm" not in caplog.text
+
+
+@pytest.mark.parametrize(("fournisseur", "variable"), [
+    ("ollama", "OLLAMA_MODEL"), ("openai", "OPENAI_MODEL"), ("bedrock", "BEDROCK_MODEL_ID"),
+])
+def test_cle_reranker_llm_suit_le_modele_effectif(monkeypatch, fournisseur, variable):
+    monkeypatch.setattr(config, "RERANKER", "LLM")
+    monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
+    avant = models.cle_reranker(3)
+    assert avant[:3] == ("llm", 3, fournisseur)
+    monkeypatch.setattr(config, variable, "un-autre-modele")
+    assert models.cle_reranker(3) == ("llm", 3, fournisseur, "un-autre-modele")
+    assert models.cle_reranker(3) != avant
+
+
+def test_cle_reranker_cross_encoder_ignore_le_llm(monkeypatch):
+    monkeypatch.setattr(config, "RERANKER", "BAAI/bge-reranker-v2-m3")
+    avant = models.cle_reranker(3)
+    assert avant == ("BAAI/bge-reranker-v2-m3", 3)
+    for variable in ("OLLAMA_MODEL", "OPENAI_MODEL", "BEDROCK_MODEL_ID"):
+        monkeypatch.setattr(config, variable, "autre")
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    assert models.cle_reranker(3) == avant
+    assert models.cle_reranker(5) != avant
+
+
+def test_reranker_llm_async_repli_et_avertissement(monkeypatch, caplog):
+    import asyncio
+
+    from llama_index.core.schema import QueryBundle
+
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: _llm_fixe("Je ne sais pas."))
+    reranker = models.get_reranker(2)
+    with caplog.at_level("WARNING", logger="app.models"):
+        garde = asyncio.run(reranker.apostprocess_nodes(_noeuds(), QueryBundle("q")))
+    assert [n.node.text for n in garde] == ["t1", "t2"]
+    assert "aucun des 3 extraits" in caplog.text
+
+
+def test_reranker_llm_async_suit_le_classement(monkeypatch):
+    import asyncio
+
+    from llama_index.core.schema import QueryBundle
+
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: _llm_fixe("- Doc: 3, Relevance: 9"))
+    garde = asyncio.run(models.get_reranker(2).apostprocess_nodes(_noeuds(), QueryBundle("q")))
+    assert [n.node.text for n in garde] == ["t3"]
