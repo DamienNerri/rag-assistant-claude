@@ -878,7 +878,8 @@ def test_panne_visible_meme_si_un_autre_agent_echoue(audit, cas):
 
     class Illisible(FauxModele):
         def _generate(self, messages, *args, **kwargs):
-            prompt = messages[0].content
+            # Premier paragraphe : un appel en erreur revient avec TOOL_DATA_PROMPT en plus.
+            prompt = messages[0].content.split("\n\n")[0]
             if prompt == config.CLIENTS_PROMPT and cas == "boucle":
                 return FauxModele(messages=iter([appel("inconnu")]), vus=[], outils=[])._generate(
                     messages

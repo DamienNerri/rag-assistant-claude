@@ -18,23 +18,38 @@ from llama_index.core.vector_stores.types import VectorStoreQueryMode
 
 from app import config
 from app.access import User
+from app.garde_fou import BALISE_EXTRAITS, neutraliser
 from app.ingest import build_index
 from app.models import cle_reranker, get_embed_model, get_llm, get_reranker
 
 # Piège : as_query_engine(system_prompt=...) est ignoré sans erreur par LlamaIndex, qui
 # garde son gabarit anglais. Nos consignes passent donc par text_qa_template.
+# Les extraits sont des données : entre deux balises, après les consignes. Tout chevron d'un
+# document est neutralisé, pour qu'il ne puisse pas refermer le cadre lui-même. La réponse
+# provisoire aussi : elle vient d'extraits.
+_OUVRE, _FERME = f"<{BALISE_EXTRAITS}>", f"</{BALISE_EXTRAITS}>"
+
+
+def _neutre(variable: str):
+    return lambda **valeurs: neutraliser(valeurs.get(variable, ""))
+
+
 QA_PROMPT = PromptTemplate(
     config.SYSTEM_PROMPT
-    + "\n\nExtraits :\n---------------------\n{context_str}\n---------------------\n"
-    "Question : {query_str}\nRéponse : "
+    + f"\n\nExtraits :\n{_OUVRE}\n{{context_str}}\n{_FERME}\n"
+    "Question : {query_str}\nRéponse : ",
+    function_mappings={"context_str": _neutre("context_str")},
 )
 # Utilisé seulement si les extraits débordent du contexte : sans lui, LlamaIndex
 # prendrait son gabarit anglais, sans nos consignes.
 REFINE_PROMPT = PromptTemplate(
     config.SYSTEM_PROMPT
     + "\n\nRéponse provisoire : {existing_answer}\n\nAutres extraits :\n"
-    "---------------------\n{context_msg}\n---------------------\n"
-    "Question : {query_str}\nRéponse complétée : "
+    f"{_OUVRE}\n{{context_msg}}\n{_FERME}\n"
+    "Question : {query_str}\nRéponse complétée : ",
+    function_mappings={
+        "context_msg": _neutre("context_msg"), "existing_answer": _neutre("existing_answer")
+    },
 )
 # Ce que le LLM peut mettre autour de NOT_FOUND (guillemets, gras, espaces insécables).
 HABILLAGE = " \t\n\u00a0\u202f«»“”\"'*."

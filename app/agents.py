@@ -38,6 +38,7 @@ from app.clients import (
     une_ligne,
 )
 from app.consommation import compter, qui_repond
+from app.garde_fou import detecter, encadrer, signaler
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -101,6 +102,30 @@ def _reponse_lisible(request, handler):
         if not any(m in str(erreur) for m in ILLISIBLES):
             raise
         raise ReponseIllisibleError from erreur
+
+
+@wrap_model_call
+def _resultats_encadres(request, handler):
+    """Un résultat d'outil renvoyé au modèle est une donnée : encadré, et déclaré comme tel.
+
+    Aujourd'hui les outils répondent directement (return_direct) : seul un appel en erreur
+    revient au modèle. Ce cadre vaut pour tout ce qui reviendrait au modèle si cela changeait.
+    Sans résultat d'outil, la requête n'est pas touchée.
+    """
+    if not any(isinstance(m, ToolMessage) for m in request.messages):
+        return handler(request)
+    messages = []
+    for message in request.messages:
+        if isinstance(message, ToolMessage):
+            contenu = message.content
+            texte = contenu if isinstance(contenu, str) else str(message.text)
+            motifs = detecter(texte)
+            if motifs:
+                signaler(f"le résultat de l'outil {message.name or 'inconnu'}", motifs)
+            message = message.model_copy(update={"content": encadrer(texte)})
+        messages.append(message)
+    consignes = "\n\n".join(filter(None, [request.system_prompt, config.TOOL_DATA_PROMPT]))
+    return handler(request.override(messages=messages, system_prompt=consignes))
 
 
 @wrap_tool_call
@@ -471,7 +496,8 @@ class Trace:
 
 def _agent(model, outils: list, prompt: str):
     return create_agent(
-        model, outils, system_prompt=prompt, middleware=[_reponse_lisible, _sans_entier_geant]
+        model, outils, system_prompt=prompt,
+        middleware=[_reponse_lisible, _resultats_encadres, _sans_entier_geant],
     )
 
 
