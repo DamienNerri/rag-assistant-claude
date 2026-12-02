@@ -86,6 +86,13 @@ python -m bench.run --rapide --questions eval/questions.json
 python -m bench.run --llm qwen3.5:9b --embed embeddinggemma --questions eval/questions.json --recherche hybride --reranker llm
 ```
 
+Écarts vectoriel / hybride / reranker question par question, et latence du reranker
+(`bench/results/<date>-ecarts-hybride.json`) :
+
+```bash
+python -m bench.ecarts
+```
+
 - `--rapide` : modèles installés, peu de questions.
 - `--llm` : un seul LLM (`--embed` pour un embedding).
 - `--pull` : télécharge les modèles manquants.
