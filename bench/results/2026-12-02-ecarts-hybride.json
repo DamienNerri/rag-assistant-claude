@@ -1,0 +1,330 @@
+{
+  "lignes": [
+    {
+      "question": "Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Télétravail",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel jour la présence au bureau est-elle obligatoire ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Télétravail",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel est le montant de l'indemnité de télétravail ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Télétravail",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Combien de jours de congés payés et de RTT a un salarié ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Congés",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Avec quel délai faut-il poser ses congés ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Congés",
+      "rang_vectoriel": 1,
+      "rang_creux": 2,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel est le plafond pour un repas d'affaires ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Notes de frais",
+      "rang_vectoriel": 1,
+      "rang_creux": 2,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Avant quelle date faut-il déclarer ses notes de frais ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Notes de frais",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Dans quel cas peut-on voyager en première classe en train ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Notes de frais",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel numéro appeler pour une urgence informatique ?",
+      "categorie": "directe",
+      "attendu": "exemple_guide_interne.md › Support informatique",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Combien de caractères doit faire un mot de passe ?",
+      "categorie": "directe",
+      "attendu": "charte_informatique.pdf › Mots de passe",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quand les locaux sont-ils fermés en fin d'année ?",
+      "categorie": "directe",
+      "attendu": "note_service_scannee.pdf › fermeture des locaux en fin d'année",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "À quel poste joindre le service paie ?",
+      "categorie": "directe",
+      "attendu": "annuaire_et_baremes.xlsx › Paie",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel est le plafond pour une nuit d'hôtel à Paris ?",
+      "categorie": "directe",
+      "attendu": "annuaire_et_baremes.xlsx › Hôtel à Paris",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quelle est la durée de la période d'essai d'un cadre ?",
+      "categorie": "directe",
+      "attendu": "procedure_arrivee.docx › Le premier mois",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel est l'objet de la note de service n° 2026-14 ?",
+      "categorie": "lexicale",
+      "attendu": "note_service_scannee.pdf › fermeture des locaux en fin d'année",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Qui est le responsable joignable au poste 4246 ?",
+      "categorie": "lexicale",
+      "attendu": "annuaire_et_baremes.xlsx › Sécurité informatique",
+      "rang_vectoriel": 3,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel service Inès Morel dirige-t-elle ?",
+      "categorie": "lexicale",
+      "attendu": "annuaire_et_baremes.xlsx › Helpdesk informatique",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Quel est le plafond de l'indemnité kilométrique ?",
+      "categorie": "lexicale",
+      "attendu": "annuaire_et_baremes.xlsx › Indemnité kilométrique",
+      "rang_vectoriel": 1,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Je bosse depuis chez moi : dois-je passer par un tunnel sécurisé avant d'ouvrir les applis maison ?",
+      "categorie": "paraphrase",
+      "attendu": "charte_informatique.pdf › Travail à distance",
+      "rang_vectoriel": 1,
+      "rang_creux": null,
+      "rang_hybride": 3,
+      "rang_rerank": 1,
+      "perte": {
+        "intrus": "charte_informatique.pdf › logiciels",
+        "termes_intrus": [
+          "ouvrir"
+        ],
+        "termes_bon": [
+          "avant"
+        ],
+        "dense_intrus": 0.3035686988550825,
+        "dense_bon": 0.3824381405648238,
+        "creux_intrus": 2.739834785461426,
+        "creux_bon": 2.106649398803711,
+        "rrf_intrus": 0.016001024065540194,
+        "rrf_bon": 0.00819672131147541,
+        "cause": "bon chunk absent du top 3 BM25 ; l'intrus est dans les deux listes (dense 2, BM25 3) : la fusion favorise ce qui est présent deux fois"
+      }
+    },
+    {
+      "question": "Tous les combien dois-je inventer un nouveau secret pour ouvrir ma session ?",
+      "categorie": "paraphrase",
+      "attendu": "charte_informatique.pdf › Mots de passe",
+      "rang_vectoriel": 1,
+      "rang_creux": null,
+      "rang_hybride": 2,
+      "rang_rerank": 1,
+      "perte": {
+        "intrus": "procedure_arrivee.docx › procedure d'arrivee d'un nouveau salarie",
+        "termes_intrus": [
+          "nouveau"
+        ],
+        "termes_bon": [
+          "tous"
+        ],
+        "dense_intrus": 0.26351380367330457,
+        "dense_bon": 0.28811927361749995,
+        "creux_intrus": 4.995407581329346,
+        "creux_bon": 2.4748165607452393,
+        "rrf_intrus": 0.016129032258064516,
+        "rrf_bon": 0.00819672131147541,
+        "cause": "bon chunk absent du top 3 BM25 ; l'intrus est dans les deux listes (dense 2, BM25 2) : la fusion favorise ce qui est présent deux fois"
+      }
+    },
+    {
+      "question": "Au bout de combien d'années aurai-je droit à une machine neuve ?",
+      "categorie": "paraphrase",
+      "attendu": "exemple_guide_interne.md › Support informatique",
+      "rang_vectoriel": 1,
+      "rang_creux": null,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "Un message louche m'invite à cliquer : à qui le faire suivre ?",
+      "categorie": "paraphrase",
+      "attendu": "charte_informatique.pdf › Messagerie et hameçonnage",
+      "rang_vectoriel": 2,
+      "rang_creux": 1,
+      "rang_hybride": 1,
+      "rang_rerank": 1
+    },
+    {
+      "question": "J'aimerais partir trois semaines d'affilée en vacances : qui doit donner son feu vert ?",
+      "categorie": "paraphrase",
+      "attendu": "exemple_guide_interne.md › Congés",
+      "rang_vectoriel": 1,
+      "rang_creux": 3,
+      "rang_hybride": 2,
+      "rang_rerank": 1,
+      "perte": {
+        "intrus": "procedure_arrivee.docx › avant l'arrivee",
+        "termes_intrus": [
+          "semaines"
+        ],
+        "termes_bon": [
+          "semaines"
+        ],
+        "dense_intrus": 0.2858399719204312,
+        "dense_bon": 0.33368570125445596,
+        "creux_intrus": 3.312920570373535,
+        "creux_bon": 3.1557576656341553,
+        "rrf_intrus": 0.01626123744050767,
+        "rrf_bon": 0.016133229247983348,
+        "cause": "bon chunk dense 1, BM25 3 ; l'intrus dense 2, BM25 1 : mieux placé en moyenne"
+      }
+    },
+    {
+      "question": "Que se passe-t-il si je ne suis pas les règles d'usage des ordinateurs ?",
+      "categorie": "paraphrase",
+      "attendu": "charte_informatique.pdf › Sanctions",
+      "rang_vectoriel": 1,
+      "rang_creux": null,
+      "rang_hybride": 3,
+      "rang_rerank": 1,
+      "perte": {
+        "intrus": "charte_informatique.pdf › materiel",
+        "termes_intrus": [
+          "passe",
+          "usage"
+        ],
+        "termes_bon": [],
+        "dense_intrus": 0.4377997360944615,
+        "dense_bon": 0.46039631608244114,
+        "creux_intrus": 7.596435546875,
+        "creux_bon": null,
+        "rrf_intrus": 0.01626123744050767,
+        "rrf_bon": 0.00819672131147541,
+        "cause": "bon chunk absent du top 3 BM25 ; l'intrus est dans les deux listes (dense 2, BM25 1) : la fusion favorise ce qui est présent deux fois"
+      }
+    }
+  ],
+  "resume": {
+    "vectoriel": {
+      "hit@1": 0.9166666666666666,
+      "hit@3": 1.0,
+      "mrr": 0.9513888888888888
+    },
+    "bm25_seul": {
+      "hit@1": 0.7083333333333334,
+      "hit@3": 0.8333333333333334,
+      "mrr": 0.7638888888888888
+    },
+    "hybride": {
+      "hit@1": 0.8333333333333334,
+      "hit@3": 1.0,
+      "mrr": 0.9027777777777778
+    },
+    "hybride_rerank": {
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "mrr": 1.0
+    }
+  },
+  "alpha": {
+    "0.5": 0.8333333333333334,
+    "0.7": 0.8333333333333334,
+    "0.9": 0.8333333333333334,
+    "0.95": 0.8333333333333334,
+    "0.99": 0.9166666666666666,
+    "1": 0.9166666666666666
+  },
+  "latence": {
+    "hybride_p50_s": 0.019475540961138904,
+    "hybride_p95_s": 0.11772349994862452,
+    "rerank_p50_s": 2.603375083010178,
+    "rerank_p95_s": 7.809063957945909,
+    "reranker_seul_p50_s": 2.5878758750041015,
+    "reranker_seul_p95_s": 7.6689919590135105
+  },
+  "candidats_reranker": 10,
+  "fusion_rejouee_differente": 0,
+  "date": "2026-12-02",
+  "horodatage": "2026-12-02T21:20:42",
+  "llm": "qwen3.5:9b",
+  "embed": "embeddinggemma",
+  "nb_chunks": 23,
+  "questions": "eval/questions.json",
+  "questions_ignorees": 9
+}
