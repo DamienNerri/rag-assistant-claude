@@ -35,14 +35,17 @@ def _int(name: str, default: int, minimum: int | None = None) -> int:
     return nombre
 
 
-def _float(name: str, default: float) -> float:
+def _float(name: str, default: float, minimum: float | None = None) -> float:
     value = _raw(name)
     if value is None:
         return default
     try:
-        return float(value)
+        nombre = float(value)
     except ValueError:
         raise ValueError(f"{name} doit être un nombre, reçu {value!r}") from None
+    if minimum is not None and not minimum <= nombre < float("inf"):
+        raise ValueError(f"{name} doit être un nombre fini, au moins {minimum}, reçu {value!r}")
+    return nombre
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -89,6 +92,15 @@ NOTION_TOKEN = _str("NOTION_TOKEN")
 NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
 # Journal d'audit : qui a demandé quoi, et quand (base SQL)
 AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
+
+
+# Coût estimé d'une question, en € par million de tokens (entrée, sortie), par fournisseur.
+# Ollama tourne sur le Mac : 0. Défauts : gpt-4o-mini et pixtral-large, à ajuster.
+PRIX = {
+    "ollama": (_float("PRIX_ENTREE_OLLAMA", 0, 0), _float("PRIX_SORTIE_OLLAMA", 0, 0)),
+    "openai": (_float("PRIX_ENTREE_OPENAI", 0.15, 0), _float("PRIX_SORTIE_OPENAI", 0.60, 0)),
+    "bedrock": (_float("PRIX_ENTREE_BEDROCK", 2.0, 0), _float("PRIX_SORTIE_BEDROCK", 6.0, 0)),
+}
 
 # --- Droits ------------------------------------------------------------------
 ACCESS_FILE = _str("ACCESS_FILE", "./acces.json")

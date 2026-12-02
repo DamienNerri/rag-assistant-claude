@@ -27,6 +27,7 @@ from app.auth import (
     read_token,
     secret,
 )
+from app.consommation import compter, qui_repond
 from app.models import get_chat_model
 from app.protection import Debit, LimiteCorps, reseau
 from app.rag import Answer, RagEngine
@@ -180,16 +181,18 @@ def create_app(engine=None, audit=None, model=None, notion_client=None) -> FastA
         # Même règle d'agent que /chat.
         agents = ["documents"] if peut_utiliser(user, "documents") else []
         sources = []
-        try:
-            reponse = Answer(config.NOT_FOUND)
-            if agents:
-                reponse = request.app.state.engine.ask(demande.question, user)
-            sources = reponse.sources
-        finally:
-            duree_ms = (time.perf_counter() - debut) * 1000
-            request.app.state.audit.record(
-                user.login, demande.question, agents, sources, duree_ms
-            )
+        with compter() as usage:
+            try:
+                reponse = Answer(config.NOT_FOUND)
+                if agents:
+                    reponse = request.app.state.engine.ask(demande.question, user)
+                sources = reponse.sources
+            finally:
+                duree_ms = (time.perf_counter() - debut) * 1000
+                request.app.state.audit.record(
+                    user.login, demande.question, agents, sources, duree_ms,
+                    usage.entree, usage.sortie, *qui_repond(),
+                )
         return Reponse(answer=reponse.text, sources=reponse.sources)
 
     @app.post("/chat")

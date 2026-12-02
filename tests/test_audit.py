@@ -1,11 +1,13 @@
 """Journal d'audit, sur des bases SQLite temporaires."""
 
 import importlib
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import sqlalchemy
 
 from app import audit, config
 from app.audit import JOURNAL, AuditLog
@@ -36,7 +38,9 @@ def test_record_and_stats(journal):
     assert journal.stats() == (
         "3 question(s) sur les 7 derniers jours\n"
         "Par utilisateur : alice 2, chloe 1\n"
-        "Par agent : documents 3, clients 1"
+        "Par agent : documents 3, clients 1\n"
+        "Latence : p50 12 ms, p95 12 ms\n"
+        "Par fournisseur : inconnu : 3 question(s), tokens inconnus"
     )
 
 
@@ -61,7 +65,7 @@ def test_agent_called_twice_counts_once(journal):
 
 def test_question_without_agent_is_recorded(journal):
     enregistrer(journal, agents=[], sources=[])
-    assert journal.stats().endswith("Par agent : aucun agent appelé")
+    assert "Par agent : aucun agent appelé" in journal.stats().splitlines()
 
 
 def test_stats_ties_are_sorted_by_name(journal):
@@ -239,9 +243,9 @@ def test_displayed_text_cannot_forge_the_log(journal, piege, champ):
     assert all(c.isprintable() for c in texte.replace("\n", ""))
 
 
-def test_stats_stay_on_three_lines(journal):
-    enregistrer(journal, login="a\nb", agents=["x\ny"])
-    assert len(journal.stats().splitlines()) == 3
+def test_stats_stay_on_five_lines(journal):
+    enregistrer(journal, login="a\nb", agents=["x\ny"], fournisseur="o\nl", modele="m\nn")
+    assert len(journal.stats().splitlines()) == 5
 
 
 def test_unknown_agent_message_is_short(journal):
@@ -275,3 +279,133 @@ def test_default_database_file_is_ignored_by_git(monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(config)
+
+
+# TKT-32 : tokens, fournisseur, modèle, latence et coût.
+def test_record_stocke_tokens_fournisseur_modele(journal):
+    enregistrer(journal, tokens_entree=1020, tokens_sortie=42, fournisseur="ollama",
+                modele="qwen3.5:9b")
+    enregistrer(journal)
+    with journal.engine.connect() as connexion:
+        neuve, sans = connexion.execute(JOURNAL.select().order_by(JOURNAL.c.id)).all()
+    assert (neuve.tokens_entree, neuve.tokens_sortie) == (1020, 42)
+    assert (neuve.fournisseur, neuve.modele) == ("ollama", "qwen3.5:9b")
+    assert (sans.tokens_entree, sans.tokens_sortie, sans.fournisseur, sans.modele) == (
+        None, None, None, None
+    )
+
+
+ANCIEN_SCHEMA = """
+CREATE TABLE journal (
+    id INTEGER PRIMARY KEY, horodatage DATETIME NOT NULL, login TEXT NOT NULL,
+    question TEXT NOT NULL, agents TEXT NOT NULL, sources TEXT NOT NULL,
+    duree_ms INTEGER NOT NULL
+)
+"""
+ANCIENNES_COLONNES = {"id", "horodatage", "login", "question", "agents", "sources", "duree_ms"}
+
+
+def base_ancienne(chemin):
+    """Base telle que créée avant TKT-32, avec une entrée."""
+    connexion = sqlite3.connect(chemin)
+    with connexion:
+        connexion.execute(ANCIEN_SCHEMA)
+        connexion.execute(
+            "INSERT INTO journal (horodatage, login, question, agents, sources, duree_ms) "
+            "VALUES (?, 'alice', 'Ancienne ?', '[\"documents\"]', '[]', 800)",
+            (datetime.now(UTC).replace(tzinfo=None).isoformat(" "),),
+        )
+    connexion.close()
+
+
+def test_base_ancienne_migree_sans_perte(tmp_path):
+    chemin = tmp_path / "ancienne.db"
+    base_ancienne(chemin)
+    journal = AuditLog(f"sqlite:///{chemin}")
+    enregistrer(journal, tokens_entree=10, tokens_sortie=2, fournisseur="ollama", modele="m",
+                duree_ms=200)
+    with journal.engine.connect() as connexion:
+        ancienne, neuve = connexion.execute(JOURNAL.select().order_by(JOURNAL.c.id)).all()
+    assert (ancienne.question, ancienne.duree_ms, ancienne.tokens_entree) == (
+        "Ancienne ?", 800, None
+    )
+    assert (neuve.tokens_entree, neuve.fournisseur) == (10, "ollama")
+    assert journal.stats().splitlines()[-1] == (
+        "Par fournisseur : ollama (m) : 1 question(s), 10 tokens en entrée, 2 en sortie, "
+        "coût estimé 0.0000 € ; inconnu : 1 question(s), tokens inconnus"
+    )
+    journal.engine.dispose()
+    # Rouvrir une base déjà migrée ne change rien.
+    AuditLog(f"sqlite:///{chemin}").engine.dispose()
+
+
+def test_colonne_ajoutee_par_un_autre_processus(tmp_path, monkeypatch):
+    """Entre la lecture des colonnes et l'ajout, un autre processus les a ajoutées."""
+    chemin = tmp_path / "ancienne.db"
+    base_ancienne(chemin)
+    AuditLog(f"sqlite:///{chemin}").engine.dispose()  # l'autre processus
+    vraies = AuditLog._colonnes
+    lectures = iter([ANCIENNES_COLONNES])
+    monkeypatch.setattr(AuditLog, "_colonnes", lambda self: next(lectures, None) or vraies(self))
+    AuditLog(f"sqlite:///{chemin}").engine.dispose()
+
+
+def test_erreur_d_ajout_non_masquee(tmp_path, monkeypatch):
+    chemin = tmp_path / "ancienne.db"
+    base_ancienne(chemin)
+    monkeypatch.setattr(audit, "text", lambda _: sqlalchemy.text("ALTER TABLE x ADD COLUMN y"))
+    with pytest.raises(sqlalchemy.exc.DBAPIError):
+        AuditLog(f"sqlite:///{chemin}")
+
+
+@pytest.mark.parametrize(("durees", "p50", "p95"), [
+    ([1234], 1234, 1234),
+    ([300, 100, 200], 200, 300),
+    (list(range(100, 2001, 100)), 1000, 1900),
+    ([10] * 19 + [5000], 10, 10),
+    ([10] * 18 + [4000, 5000], 10, 4000),
+])
+def test_latence_p50_p95(journal, durees, p50, p95):
+    for duree in durees:
+        enregistrer(journal, duree_ms=duree)
+    assert f"Latence : p50 {p50} ms, p95 {p95} ms" in journal.stats().splitlines()
+
+
+def test_cout_par_fournisseur(journal, monkeypatch):
+    monkeypatch.setattr(config, "PRIX", {"ollama": (0, 0), "openai": (0.15, 0.60)})
+    enregistrer(journal, tokens_entree=5_000_000, tokens_sortie=1_000_000, fournisseur="ollama",
+                modele="qwen3.5:9b")
+    enregistrer(journal, tokens_entree=1_000_000, tokens_sortie=250_000, fournisseur="openai",
+                modele="gpt-4o-mini")
+    enregistrer(journal, tokens_entree=1_000_000, tokens_sortie=250_000, fournisseur="openai",
+                modele="gpt-4o")
+    enregistrer(journal, fournisseur="openai", modele="gpt-4o-mini")  # usage non annoncé
+    enregistrer(journal, tokens_entree=3, tokens_sortie=4, fournisseur="mystere", modele="x")
+    assert journal.stats().splitlines()[-1] == (
+        "Par fournisseur : mystere (x) : 1 question(s), 3 tokens en entrée, 4 en sortie, "
+        "coût inconnu ; "
+        "ollama (qwen3.5:9b) : 1 question(s), 5000000 tokens en entrée, 1000000 en sortie, "
+        "coût estimé 0.0000 € ; "
+        "openai (gpt-4o, gpt-4o-mini) : 3 question(s), 2000000 tokens en entrée, 500000 en "
+        "sortie (sur 2 question(s)), coût estimé 0.6000 €"
+    )
+
+
+def test_cout():
+    assert audit.cout("ollama", 10**9, 10**9) == 0
+    assert audit.cout("openai", 1_000_000, 1_000_000) == pytest.approx(
+        sum(config.PRIX["openai"])
+    )
+    assert audit.cout(None, 1, 1) is None and audit.cout("mystere", 1, 1) is None
+
+
+def test_stats_de_l_agent_audit(journal):
+    from app.agents import audit_agent
+    from tests.test_agents import appel, modele
+
+    enregistrer(journal, tokens_entree=7, tokens_sortie=3, fournisseur="ollama", modele="q")
+    agent = audit_agent(modele(appel("statistiques_questions")), journal)
+    messages = agent.invoke({"messages": [{"role": "user", "content": "stats ?"}]})["messages"]
+    assert "Par fournisseur : ollama (q) : 1 question(s), 7 tokens en entrée" in (
+        messages[-1].content
+    )

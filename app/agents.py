@@ -37,6 +37,7 @@ from app.clients import (
     search_clients,
     une_ligne,
 )
+from app.consommation import compter, qui_repond
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -309,9 +310,18 @@ def _separes(lignes: list[dict], appels: list[tuple[str, str]], question: str) -
     noms = {comparable(ligne[COL_NOM]): une_ligne(ligne[COL_NOM]) for ligne in lignes}
     statuts = {comparable(ligne[COL_STATUT]): une_ligne(ligne[COL_STATUT]) for ligne in lignes}
     ensemble = {(comparable(n), comparable(s)) for n, s in appels}
-    seuls_noms = dict.fromkeys(comparable(n) for n, _ in appels if comparable(n) in noms)
-    seuls_statuts = dict.fromkeys(comparable(s) for _, s in appels if comparable(s) in statuts)
     mots, conjonction = _decoupe(question)
+
+    def ordre(valeurs: dict, appliquees) -> list[str]:
+        """Dans l'ordre de la question, pas des appels : des délégations parallèles finissent
+        dans un ordre qui varie."""
+        cles = dict.fromkeys(comparable(a) for a in appliquees if comparable(a) in valeurs)
+        premiere = {c: min((d for d, _ in _occurrences(mots, valeurs[c])), default=len(mots))
+                    for c in cles}
+        return sorted(cles, key=lambda c: premiere[c])
+
+    seuls_noms = ordre(noms, (n for n, _ in appels))
+    seuls_statuts = ordre(statuts, (s for _, s in appels))
     separes = []
     for n in seuls_noms:
         for s in seuls_statuts:
@@ -524,7 +534,8 @@ def audit_agent(model, audit: AuditLog):
 
     @tool(return_direct=True)
     def statistiques_questions(jours: Entier = JOURS) -> str:
-        """Nombre de questions posées, par utilisateur et par agent."""
+        """Nombre de questions posées, par utilisateur et par agent ; latence p50 et p95 ;
+        tokens et coût estimé par fournisseur."""
         try:
             return audit.stats(JOURS if jours is None else jours)
         except ValueError as erreur:
@@ -623,11 +634,15 @@ class Orchestrator:
         """Répond, et écrit TOUJOURS la question au journal, même en cas d'échec."""
         trace = Trace(question=question)
         debut = time.perf_counter()
-        try:
-            return self._repondre(trace)
-        finally:
-            duree_ms = (time.perf_counter() - debut) * 1000
-            self.audit.record(self.user.login, question, trace.agents, trace.sources, duree_ms)
+        with compter() as usage:
+            try:
+                return self._repondre(trace)
+            finally:
+                duree_ms = (time.perf_counter() - debut) * 1000
+                self.audit.record(
+                    self.user.login, question, trace.agents, trace.sources, duree_ms,
+                    usage.entree, usage.sortie, *qui_repond(),
+                )
 
     def _repondre(self, trace: Trace) -> Answer:
         if not trace.question.strip():
