@@ -35,7 +35,8 @@ class Consommation:
     sortie: int | None = None
     verrou: Lock = field(default_factory=Lock, repr=False, compare=False)
     # Réponses brutes déjà comptées : Ollama.complete() appelle chat(), et LlamaIndex annonce
-    # alors deux fois la même réponse (fin de chat, puis fin de complétion).
+    # alors deux fois la même réponse (fin de chat, puis fin de complétion). Hypothèse : chaque
+    # appel renvoie un nouvel objet (vrai pour Ollama, OpenAI, Bedrock et les mocks).
     vues: list = field(default_factory=list, repr=False, compare=False)
 
     def ajouter(self, entree: int | None, sortie: int | None, reponse=None) -> None:

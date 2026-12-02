@@ -416,7 +416,7 @@ def test_colonne_obligatoire_jamais_ajoutee(tmp_path, monkeypatch):
     chemin = tmp_path / "ancienne.db"
     base_ancienne(chemin)
     monkeypatch.setattr(JOURNAL.c.modele, "nullable", False)
-    with pytest.raises(RuntimeError, match="tokens_entree|modele"):
+    with pytest.raises(RuntimeError, match="la colonne modele manque"):
         AuditLog(f"sqlite:///{chemin}")
 
 
