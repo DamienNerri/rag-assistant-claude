@@ -29,7 +29,14 @@ from pydantic import WithJsonSchema
 from app import config
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
-from app.clients import COL_NOM, COL_STATUT, comparable, search_clients, une_ligne
+from app.clients import (
+    COL_NOM,
+    COL_STATUT,
+    comparable,
+    fetch_clients,
+    search_clients,
+    une_ligne,
+)
 from app.models import get_chat_model
 from app.rag import Answer, RagEngine
 
@@ -54,6 +61,8 @@ CRITERE_MAX = 100
 # Facultatifs dans un nom : « Garage Lemaire et Fils », « Garage de M. Lemaire », « l'Europe ».
 # « Garage M » n'en souffre pas : à une liaison près, deux noms se retirent mot à mot.
 LIAISONS = frozenset(("et", "de", "du", "des", "d", "la", "le", "les", "l", "m", "mme"))
+# Entre un nom et un statut, ces mots en font deux demandes (« Garage Lemaire et les résiliés »).
+CONJONCTIONS = frozenset(("et", "ou"))
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
     "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
@@ -201,10 +210,120 @@ def _oublies(
                 # Deux noms à une liaison près (« Hotel Gare », « Hotel de la Gare ») aussi.
                 exact = autre not in couvertes or _utiles(_mots(autre)) == _utiles(_mots(valeur))
                 reste = _sans(reste, autre, exact)
+            if _compose(valeur, couvertes) and _sans(reste, valeur, exact=True) == reste:
+                continue  # « Dupont et Martin » : deux noms appliqués, pas « Dupont Martin »
             if _dans_la_question(critere, valeur, " ".join(reste)):
                 signalees.append(valeur)
         oublies += [f"{critere} = {v[:CRITERE_MAX]}" for v in valeurs if v in signalees]
     return oublies
+
+
+def _compose(valeur: str, couvertes: list[str]) -> bool:
+    """« Dupont Martin » est-il fait de noms plus courts appliqués (Dupont, Martin) ?"""
+    mots = set(_mots(valeur))
+    parties = [set(_mots(a)) for a in couvertes if set(_mots(a)) < mots]
+    return len(parties) > 1 and set(_utiles(_mots(valeur))) <= set().union(*parties)
+
+
+def _occurrences(mots: list[str], valeur: str) -> list[tuple[int, int]]:
+    """Début et fin de chaque passage de la question où la valeur est écrite d'un bloc."""
+    debuts = _debuts(valeur)
+    n = len(debuts)
+    return [
+        (i, i + n) for i in range(len(mots) - n + 1)
+        if n and all(mots[i + j].startswith(d) for j, d in enumerate(debuts))
+    ]
+
+
+def _decoupe(question: str) -> tuple[list[str], list[bool]]:
+    """Les mots de la question (comme `_mots`, à la ponctuation près), et pour chacun :
+    est-ce « et » ou « ou » ?
+
+    Chaque mot est lu avec ses accents : « où » n'est pas une conjonction.
+    """
+    mots, conjonctions = [], []
+    for brut in re.findall(r"\w+", unicodedata.normalize("NFC", question.casefold())):
+        morceaux = _mots(brut)
+        mots += morceaux
+        conjonctions += [brut in CONJONCTIONS] * len(morceaux)
+    return mots, conjonctions
+
+
+def _apres(conjonction: list[bool], pos: int, limite: int, occurrences: list) -> int:
+    """Avance sur l'énumération accolée (« et Cabinet Vasseur ») : valeurs du même critère."""
+    while True:
+        suite = pos + 1 if pos < limite and conjonction[pos] else pos
+        fins = [b for a, b in occurrences if a == suite and b <= limite]
+        if not fins:
+            return pos
+        pos = max(fins)  # la plus longue : « Garage Lemaire Fils », pas « Garage Lemaire »
+
+
+def _avant(conjonction: list[bool], pos: int, limite: int, occurrences: list) -> int:
+    """Recule sur l'énumération accolée (« Cabinet Vasseur et ») : valeurs du même critère."""
+    while True:
+        suite = pos - 1 if pos > limite and conjonction[pos - 1] else pos
+        debuts = [a for a, b in occurrences if b == suite and a >= limite]
+        if not debuts:
+            return pos
+        pos = min(debuts)
+
+
+def _qualifie(
+    mots: list[str], conjonction: list[bool], nom: str, statut: str,
+    autres: dict[str, list[str]],
+) -> bool:
+    """Le statut porte-t-il sur le nom ? Oui si, quelque part, aucun « et » ni « ou » ne les
+    sépare. `autres` : les autres noms et statuts appliqués.
+
+    « Garage Lemaire est-il résilié ? » : oui. « Garage Lemaire et les résiliés ? » : non.
+    Une énumération accolée ne sépare pas : dans « Garage Lemaire et Cabinet Vasseur sont-ils
+    résiliés ? », le « et » entre les deux noms ne coupe pas Garage Lemaire du statut. Dans
+    « Garage Lemaire est-il actif et Cabinet Vasseur résilié ? », il le coupe de Résilié.
+    """
+    occurrences = {
+        critere: [o for valeur in valeurs for o in _occurrences(mots, valeur)]
+        for critere, valeurs in autres.items()
+    }
+    for debut_n, fin_n in _occurrences(mots, nom):
+        for debut_s, fin_s in _occurrences(mots, statut):
+            if fin_n <= debut_s:
+                debut, fin, gauche, droite = fin_n, debut_s, "nom", "statut"
+            elif fin_s <= debut_n:
+                debut, fin, gauche, droite = fin_s, debut_n, "statut", "nom"
+            else:
+                continue  # statut écrit dans le nom (« Garage Actif ») : pas demandé là
+            # On retire l'énumération accolée à chaque élément, puis on cherche au milieu.
+            debut = _apres(conjonction, debut, fin, occurrences[gauche])
+            fin = _avant(conjonction, fin, debut, occurrences[droite])
+            if not any(conjonction[debut:fin]):
+                return True
+    return False
+
+
+def _separes(lignes: list[dict], appels: list[tuple[str, str]], question: str) -> list[str]:
+    """« nom = Garage Lemaire et statut = Résilié » : cherchés par deux appels, jamais ensemble.
+
+    L'union des deux réponses couvre la question, pas leur intersection.
+    """
+    noms = {comparable(ligne[COL_NOM]): une_ligne(ligne[COL_NOM]) for ligne in lignes}
+    statuts = {comparable(ligne[COL_STATUT]): une_ligne(ligne[COL_STATUT]) for ligne in lignes}
+    ensemble = {(comparable(n), comparable(s)) for n, s in appels}
+    seuls_noms = dict.fromkeys(comparable(n) for n, _ in appels if comparable(n) in noms)
+    seuls_statuts = dict.fromkeys(comparable(s) for _, s in appels if comparable(s) in statuts)
+    mots, conjonction = _decoupe(question)
+    separes = []
+    for n in seuls_noms:
+        for s in seuls_statuts:
+            autres = {
+                "nom": [noms[a] for a in seuls_noms if a != n],
+                "statut": [statuts[a] for a in seuls_statuts if a != s],
+            }
+            if (n, s) not in ensemble and _qualifie(mots, conjonction, noms[n], statuts[s], autres):
+                separes.append(
+                    f"nom = {noms[n][:CRITERE_MAX]} et statut = {statuts[s][:CRITERE_MAX]}"
+                )
+    return separes
 
 
 def _calculer(noeud):
@@ -249,11 +368,36 @@ class Trace:
     resultats: dict[str, list[str]] = field(default_factory=dict)
     # Agents qui n'ont rien compris, ou répondu sans appeler leur outil.
     echecs: set[str] = field(default_factory=set)
-    # Par appel Clients : lignes de la base, nom et statut appliqués. Jamais dans un message :
-    # le traçage (LangSmith) y verrait toute la base. Le message n'en porte que la clé.
-    lectures: dict[str, tuple[list[dict], str, str]] = field(default_factory=dict)
+    # La base clients, lue une seule fois par question. Jamais dans un message : le traçage
+    # (LangSmith) y verrait toute la base.
+    base: list[dict] | None = field(default=None, repr=False)
+    # Par appel Clients : nom et statut appliqués. Le message n'en porte que la clé.
+    lectures: dict[str, tuple[str, str]] = field(default_factory=dict)
     gardees: list[str] = field(default_factory=list)  # clés des appels allés au bout
     verrou: Lock = field(default_factory=Lock, repr=False)
+    verrou_notion: Lock = field(default_factory=Lock, repr=False)
+    # Lectures en échec, et la dernière erreur : un appel qui attendait pendant une panne
+    # reçoit la même erreur, sans relire.
+    pannes: int = 0
+    panne: Exception | None = field(default=None, repr=False)
+
+    def lire_clients(self, notion_client=None) -> list[dict]:
+        """La base clients, lue au premier appel ; les appels suivants, même parallèles, la
+        reprennent. Une lecture en échec n'est pas gardée : un appel arrivé après réessaie."""
+        # Lu hors du verrou : atomique avec le GIL de CPython.
+        vues = self.pannes
+        with self.verrou_notion:
+            if self.base is None:
+                if self.pannes != vues:  # en panne pendant qu'on attendait
+                    # Même objet pour tous : sans sa pile, elle ne s'allonge pas à chaque levée.
+                    raise self.panne.with_traceback(None)
+                try:
+                    self.base = fetch_clients(notion_client)
+                except Exception as erreur:
+                    self.pannes += 1
+                    self.panne = erreur
+                    raise
+            return self.base
 
     def ajouter(self, nom: str, texte: str) -> None:
         self.resultats.setdefault(nom, []).append(texte)
@@ -281,16 +425,23 @@ class Trace:
 
         Signalé, pas appliqué : la reconnaissance est approximative.
         """
-        recherches = [self.lectures[cle] for cle in self.gardees]
-        oublies = ", ".join(_oublies(
-            [ligne for lignes, _, _ in recherches for ligne in lignes],
-            [nom for _, nom, _ in recherches],
-            [statut for _, _, statut in recherches],
-            self.question,
-        ))
-        if not oublies:
+        if not self.gardees:
             return []
-        return [f"Attention, critère de la question non appliqué : {oublies}."]
+        appels = [self.lectures[cle] for cle in self.gardees]
+        lignes = self.base or []
+        phrases = []
+        oublies = ", ".join(_oublies(
+            lignes, [nom for nom, _ in appels], [statut for _, statut in appels], self.question
+        ))
+        if oublies:
+            phrases.append(f"Attention, critère de la question non appliqué : {oublies}.")
+        separes = ", ".join(_separes(lignes, appels, self.question))
+        if separes:
+            phrases.append(
+                f"Attention, critères de la question cherchés séparément, jamais ensemble : "
+                f"{separes}."
+            )
+        return phrases
 
     def _echecs(self) -> list[str]:
         """Une phrase par agent en échec sans réponse à montrer, à côté d'un autre résultat."""
@@ -343,8 +494,9 @@ def clients_agent(model, trace: Trace, notion_client=None):
         """
         nom, statut, licence_payee = _critere(nom), _critere(statut), _oui_non(licence_payee)
         try:
-            lignes = []
-            texte = search_clients(nom, statut, licence_payee, notion_client, lignes)
+            texte = search_clients(
+                nom, statut, licence_payee, lire=lambda: trace.lire_clients(notion_client)
+            )
         # Avant ValueError : leur texte technique ne doit pas être affiché.
         except (NotionClientErrorBase, httpx.HTTPError, httpx.InvalidURL,
                 json.JSONDecodeError, UnicodeError):
@@ -361,7 +513,7 @@ def clients_agent(model, trace: Trace, notion_client=None):
         alerte = f"Attention, critère absent de la question : {absents}. " if absents else ""
         reponse = f"{texte}\n{alerte}Critères appliqués : {appliques or 'aucun'}"
         cle = uuid4().hex
-        trace.lectures[cle] = (lignes, nom, statut)
+        trace.lectures[cle] = (nom, statut)
         return reponse, cle
 
     return _agent(model, [rechercher_clients], config.CLIENTS_PROMPT)
