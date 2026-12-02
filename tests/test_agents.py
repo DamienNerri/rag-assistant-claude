@@ -534,7 +534,8 @@ EMBOITES = [{"Client": nom, "Statut": "Actif"}
     # Toutes les occurrences, avec ou sans liaison.
     ("Garage Lemaire et Fils, le garage Lemaire et Fils ?", ["Garage Lemaire Fils"], []),
     ("Garage Lemaire Fils (Garage Lemaire et Fils) ?", ["Garage Lemaire Fils"], []),
-    ("Le garage de Lemaire Fils, donc Garage Lemaire Fils ?", ["Garage Lemaire Fils"], []),
+    ("Le garage de M. Lemaire Fils, donc Garage Lemaire Fils ?", ["Garage Lemaire Fils"], []),
+    ("Le garage de M. Lemaire Fils ?", ["Garage Lemaire Fils"], []),
     # Rien d'appliqué : seul le nom demandé est signalé.
     ("Garage Lemaire Fils ?", [""], ["Garage Lemaire Fils"]),
 ])
@@ -556,7 +557,7 @@ def test_noms_emboites(question, noms, oublies):
     (["pneus fils", "lemaire pneus", "pneus", "pneus fils lemaire"],
      ["pneus fils", "lemaire pneus"], "pneus fils lemaire pneus lemaire",
      ["pneus", "pneus fils lemaire"]),
-    # Une initiale n'est pas une liaison, un mot de liaison final non plus.
+    # Deux noms à une liaison près se retirent mot à mot : initiale, liaison finale.
     (["Garage", "Garage M"], ["Garage M"], "Garage M et Garage ?", ["Garage"]),
     (["Groupe", "Groupe D"], ["Groupe D"], "Groupe D et Groupe ?", ["Groupe"]),
     (["Maison", "Maison de la"], ["Maison de la"], "Maison de la et Maison ?", ["Maison"]),
@@ -565,6 +566,13 @@ def test_noms_emboites(question, noms, oublies):
      "Hotel Gare et Hotel de la Gare ?", ["Hotel Gare"]),
     (["Garage Lemaire Fils", "Garage Lemaire et Fils"], ["Garage Lemaire et Fils"],
      "Garage Lemaire Fils et Garage Lemaire et Fils ?", ["Garage Lemaire Fils"]),
+    # Élisions : le nom court n'est pas oublié.
+    (["Hotel", "Hotel Europe"], ["Hotel Europe"], "L'Hôtel de l'Europe ?", []),
+    (["Garage", "Garage Anjou"], ["Garage Anjou"], "Le garage d'Anjou ?", []),
+    (["Pharmacie", "Pharmacie d'Alesia"], ["Pharmacie d'Alesia"], "Pharmacie Alesia ?", []),
+    # Choix figé : un nom seulement signalé se retire mot à mot (« et » peut énumérer).
+    (["Garage Lemaire", "Garage Lemaire Fils"], [""], "Garage Lemaire et Fils ?",
+     ["Garage Lemaire", "Garage Lemaire Fils"]),
     # Un nom long signalé à tort ne cache pas les noms demandés.
     (["Dupont", "Martin", "Dupont Martin"], ["Martin"], "Dupont et Martin ?",
      ["Dupont", "Dupont Martin"]),

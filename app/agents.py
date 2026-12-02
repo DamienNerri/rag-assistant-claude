@@ -51,8 +51,9 @@ JOURS = 7
 # Extraits des erreurs de lecture d'une réponse d'Ollama (nombre géant, « {{}} », « 99…9+1j »).
 ILLISIBLES = ("integer string conversion", "unhashable type", "int too large to convert to float")
 CRITERE_MAX = 100
-# Facultatifs dans un nom : « Garage Lemaire et Fils », « Garage Lemaire Fils ».
-LIAISONS = frozenset(("et", "de", "du", "des", "la", "le", "les"))
+# Facultatifs dans un nom : « Garage Lemaire et Fils », « Garage de M. Lemaire », « l'Europe ».
+# « Garage M » n'en souffre pas : à une liaison près, deux noms se retirent mot à mot.
+LIAISONS = frozenset(("et", "de", "du", "des", "d", "la", "le", "les", "l", "m", "mme"))
 # Début des mots qui parlent de paiement : sans l'un d'eux, la question ne porte pas dessus.
 MOTS_LICENCE = (
     "licen", "paye", "payant", "paie", "impay", "factur", "regl", "dette", "solde",
