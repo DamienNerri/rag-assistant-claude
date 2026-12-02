@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from contextvars import ContextVar
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -624,10 +625,10 @@ def test_panne_notion_ne_couvre_pas_la_question(audit, monkeypatch):
     """Un appel réussit, l'autre tombe en panne : son statut n'a pas été cherché."""
     vraie = agents.search_clients
 
-    def panne_partielle(nom, statut, *reste):
+    def panne_partielle(nom, statut, *reste, **options):
         if statut == "Résilié":
             raise httpx.ConnectError("panne")
-        return vraie(nom, statut, *reste)
+        return vraie(nom, statut, *reste, **options)
 
     monkeypatch.setattr(agents, "search_clients", panne_partielle)
     orch = orchestrateur(
@@ -935,3 +936,131 @@ def test_verrou_de_trace():
         assert fil.is_alive() and trace.sources == ["a"]
     fil.join(5)
     assert not fil.is_alive() and trace.sources == ["a", "b"]
+
+
+# TKT-30 : intersection jamais cherchée, noms composés, une seule lecture de Notion.
+SEPARES = "Attention, critères de la question cherchés séparément, jamais ensemble"
+
+
+def alertes_de(texte):
+    return [ligne for ligne in texte.splitlines() if ligne.startswith("Attention, crit")]
+
+
+@pytest.mark.parametrize(("question", "criteres", "attendues"), [
+    ("Garage Lemaire est-il résilié ?", [{"nom": "Garage Lemaire"}, {"statut": "Résilié"}],
+     [f"{SEPARES} : nom = Garage Lemaire et statut = Résilié."]),
+    ("Le client résilié Garage Lemaire ?", [{"statut": "Résilié"}, {"nom": "garage lemaire"}],
+     [f"{SEPARES} : nom = Garage Lemaire et statut = Résilié."]),
+    ("Garage Lemaire et Cabinet Vasseur sont-ils résiliés ?",
+     [{"nom": "Garage Lemaire"}, {"nom": "Cabinet Vasseur"}, {"statut": "Résilié"}],
+     [f"{SEPARES} : nom = Cabinet Vasseur et statut = Résilié."]),
+    # Sans régression : deux demandes, l'union est la bonne réponse.
+    ("Les actifs et les résiliés ?", [{"statut": "Actif"}, {"statut": "Résilié"}], []),
+    ("Garage Lemaire et les résiliés ?", [{"nom": "Garage Lemaire"}, {"statut": "Résilié"}], []),
+    ("Les résiliés ou Garage Lemaire ?", [{"nom": "Garage Lemaire"}, {"statut": "Résilié"}], []),
+    ("Garage Lemaire et Cabinet Vasseur ?", [{"nom": "Garage Lemaire"},
+                                             {"nom": "Cabinet Vasseur"}], []),
+    # L'intersection a été cherchée, par un seul appel.
+    ("Garage Lemaire est-il résilié ?", [{"nom": "Garage Lemaire", "statut": "Résilié"}], []),
+    ("Garage Lemaire est-il résilié ?",
+     [{"nom": "Garage Lemaire", "statut": "Résilié"}, {"statut": "Résilié"}], []),
+    # Valeur inconnue de la base : elle ne couvre rien, c'est l'autre alerte.
+    ("Garage Lemaire est-il résilié ?", [{"nom": "Garage Lemaire"}, {"statut": "Resilie"}],
+     [f"{OUBLIE} : statut = Résilié."]),
+])
+@pytest.mark.parametrize("delegations", [1, 2])
+def test_intersection_jamais_cherchee(audit, question, criteres, attendues, delegations):
+    appels = [appel("rechercher_clients", **c) for c in criteres]
+    if delegations == 1:
+        messages = [appel("agent_clients"), ensemble(*appels)]
+    else:
+        messages = [ensemble(*[appel("agent_clients")] * len(appels)), *appels]
+    orch = orchestrateur("chloe", audit, *messages, notion=FakeNotion())
+    assert alertes_de(orch.ask(question).text) == attendues
+
+
+@pytest.mark.parametrize(("question", "attendu"), [
+    ("Garage Lemaire est-il résilié ?", True),
+    ("Les résiliés : Garage Lemaire ?", True),
+    ("Garage Lemaire et les résiliés ?", False),
+    ("Les résiliés, ou Garage Lemaire ?", False),
+    # Rien n'est signalé si l'un des deux n'est pas dans la question.
+    ("Garage Lemaire ?", False),
+    ("Les résiliés ?", False),
+])
+def test_statut_qui_porte_sur_le_nom(question, attendu):
+    assert agents._qualifie(agents._mots(question), "Garage Lemaire", "Résilié") is attendu
+
+
+@pytest.mark.parametrize(("noms", "question", "oublies"), [
+    (["Dupont", "Martin"], "Dupont et Martin ?", []),
+    (["Dupont", "Martin"], "Martin et Dupont ?", []),
+    # Limite connue : la ponctuation n'est pas lue, une alerte de trop plutôt qu'un oubli caché.
+    (["Dupont", "Martin"], "Dupont, Martin ?", ["Dupont Martin"]),
+    # Écrit d'un bloc, c'est le nom du troisième client.
+    (["Dupont", "Martin"], "Dupont Martin ?", ["Dupont Martin"]),
+    (["Dupont", "Martin"], "Dupont et Martin, et Dupont Martin ?", ["Dupont Martin"]),
+    # Un seul des deux appliqué : inchangé.
+    (["Martin"], "Dupont et Martin ?", ["Dupont", "Dupont Martin"]),
+    (["Dupont", "Martin", "Dupont Martin"], "Dupont et Martin ?", []),
+])
+def test_nom_compose_de_noms_appliques(noms, question, oublies):
+    lignes = [{"Client": nom, "Statut": "Actif"} for nom in ("Dupont", "Martin", "Dupont Martin")]
+    assert agents._oublies(lignes, noms, [], question) == [f"nom = {nom}" for nom in oublies]
+
+
+@pytest.mark.parametrize("delegations", [1, 2])
+def test_notion_lu_une_seule_fois(audit, delegations):
+    """8 lignes, 3 par page : une lecture = 3 requêtes, quel que soit le nombre d'appels."""
+    appels = [appel("rechercher_clients", statut=s) for s in ("Actif", "Résilié", "En attente")]
+    if delegations == 1:
+        messages = [appel("agent_clients"), ensemble(*appels)]
+    else:
+        messages = [ensemble(*[appel("agent_clients")] * 3), *appels]
+    notion = FakeNotion()
+    texte = orchestrateur("chloe", audit, *messages, notion=notion).ask(
+        "Les actifs, les résiliés et ceux en attente ?"
+    ).text
+    assert texte.count("Critères appliqués : ") == 3
+    assert notion.requetes == 3
+
+
+def test_lecture_en_echec_pas_gardee():
+    """La panne n'est pas mise en cache : l'appel suivant relit la base."""
+    notion = FakeNotion()
+    vraie = notion.data_sources.query
+    pannes = iter([True])
+
+    def query(*args, **kwargs):
+        if next(pannes, False):
+            raise httpx.ConnectError("panne")
+        return vraie(*args, **kwargs)
+
+    notion.data_sources = SimpleNamespace(query=query)
+    trace = Trace()
+    with pytest.raises(httpx.ConnectError):
+        trace.lire_clients(notion)
+    assert trace.base is None
+    assert len(trace.lire_clients(notion)) == 8
+    assert trace.lire_clients(notion) is trace.base and notion.requetes == 3
+
+
+def test_lecture_parallele_une_seule_fois():
+    """Deux appels en même temps : le second attend la lecture du premier."""
+    notion = FakeNotion()
+    vraie = notion.data_sources.query
+    ouverte = threading.Event()
+
+    def lente(*args, **kwargs):
+        ouverte.set()
+        time.sleep(0.05)
+        return vraie(*args, **kwargs)
+
+    notion.data_sources = SimpleNamespace(query=lente)
+    trace = Trace()
+    fils = [threading.Thread(target=trace.lire_clients, args=(notion,)) for _ in range(4)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join(5)
+    assert ouverte.is_set() and notion.requetes == 3 and len(trace.base) == 8

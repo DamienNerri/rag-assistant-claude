@@ -7,6 +7,7 @@ Le filtre est exact et le total est calculé ici : un petit LLM se trompe dans l
 
 import logging
 import unicodedata
+from collections.abc import Callable
 from decimal import Decimal
 
 from notion_client import Client
@@ -142,12 +143,16 @@ def _ligne(ligne: dict[str, str]) -> str:
 
 
 def search_clients(
-    nom: str = "", statut: str = "", licence_payee: str = "", client=None, lues: list | None = None
+    nom: str = "",
+    statut: str = "",
+    licence_payee: str = "",
+    client=None,
+    lire: Callable[[], list[dict[str, str]]] | None = None,
 ) -> str:
     """TOUS les clients qui correspondent exactement aux critères, et le total des montants.
 
     Un critère vide n'est pas appliqué ; `licence_payee` vaut « Oui » ou « Non ».
-    `lues` reçoit toutes les lignes de la base, même hors critères (une seule lecture).
+    `lire` remplace la lecture de la base : une question la lit une seule fois.
     """
     criteres = {
         COL_NOM: comparable(nom),
@@ -157,9 +162,7 @@ def search_clients(
     if criteres[COL_LICENCE] not in ("", "oui", "non"):
         # « No » ou « impayé » donneraient « aucun client » alors qu'il y a des impayés.
         raise ValueError(f"licence_payee doit valoir « Oui » ou « Non », reçu {licence_payee!r}")
-    lignes_lues = fetch_clients(client)
-    if lues is not None:
-        lues.extend(lignes_lues)
+    lignes_lues = lire() if lire else fetch_clients(client)
     trouves = [
         ligne for ligne in lignes_lues
         if all(not v or comparable(ligne[colonne]) == v for colonne, v in criteres.items())
