@@ -26,7 +26,7 @@ from langgraph.errors import GraphRecursionError
 from notion_client.errors import NotionClientErrorBase
 from pydantic import WithJsonSchema
 
-from app import config
+from app import config, pii
 from app.access import User, peut_utiliser
 from app.audit import AuditLog
 from app.clients import (
@@ -582,7 +582,8 @@ def audit_agent(model, audit: AuditLog):
 
 def _poser(agent, question: str) -> list:
     return agent.invoke(
-        {"messages": [{"role": "user", "content": question}]},
+        # Le modèle (parfois dans le cloud) voit la question masquée selon PII_ENTREE.
+        {"messages": [{"role": "user", "content": pii.entree(question)}]},
         {"recursion_limit": config.AGENT_MAX_STEPS},
     )["messages"]
 
@@ -682,4 +683,4 @@ class Orchestrator:
                 return Answer(config.NOT_UNDERSTOOD)
         # Les résultats partent tels quels, sans réécriture par le modèle. Sans aucun
         # résultat d'outil, il répondrait de mémoire : rien ne le prouve.
-        return Answer(trace.reponse(), trace.sources)
+        return Answer(pii.sortie(trace.reponse()), trace.sources)

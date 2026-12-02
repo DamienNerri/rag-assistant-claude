@@ -16,7 +16,7 @@ from llama_index.core.response_synthesizers import ResponseMode
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
 from llama_index.core.vector_stores.types import VectorStoreQueryMode
 
-from app import config
+from app import config, pii
 from app.access import User
 from app.garde_fou import BALISE_EXTRAITS, neutraliser
 from app.ingest import build_index
@@ -157,7 +157,9 @@ class RagEngine:
             # Pas SIMPLE_SUMMARIZE : il envoie les extraits comme une liste Python.
             response_mode=ResponseMode.COMPACT,
         )
-        requete = QueryBundle(question)
+        # Le LLM (reranker, réponse) voit la question masquée selon PII_ENTREE ; l'embedding,
+        # toujours local, garde l'originale pour bien chercher.
+        requete = QueryBundle(pii.entree(question), custom_embedding_strs=[question])
         noeuds = moteur.retrieve(requete)
         if not noeuds:
             return Answer(config.NOT_FOUND)  # sans appeler le LLM
@@ -173,7 +175,7 @@ class RagEngine:
         for n in noeuds:
             sources.setdefault(format_source(n.node.metadata), n)
         return Answer(
-            text=texte,
+            text=pii.sortie(texte),
             sources=[format_source(n.node.metadata, n.score) for n in sources.values()],
             contexts=[n.node.get_content() for n in noeuds],
         )

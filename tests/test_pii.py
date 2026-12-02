@@ -1,0 +1,252 @@
+"""Données personnelles (TKT-36) : détection, masquage en entrée, en sortie et au journal."""
+
+import importlib
+
+import pytest
+from fastapi.testclient import TestClient
+from llama_index.core import Settings
+from sqlalchemy import select
+
+from app import api, config, ingest, pii
+from app.access import get_user
+from app.agents import Orchestrator
+from app.audit import JOURNAL, AuditLog
+from app.loaders import make_document
+from app.rag import RagEngine
+from tests.test_agents import FauxMoteur, appel, modele
+from tests.test_auth import RACINE, SECRET
+from tests.test_clients import FakeNotion
+from tests.test_rag import SpyLLM
+
+EMAIL = "jean.dupont@exemple.fr"
+IBAN = "FR76 3000 6000 0112 3456 7890 189"
+SECU = "1 85 05 78 006 084 91"
+CARTE = "4111 1111 1111 1111"
+
+
+@pytest.mark.parametrize(("texte", "donnee", "type_", "marque"), [
+    (f"Écrivez à {EMAIL} demain.", EMAIL, "e-mail", pii.EMAIL),
+    ("Contact : compta@delage.example", "compta@delage.example", "e-mail", pii.EMAIL),
+    ("Appelez le 06 12 34 56 78.", "06 12 34 56 78", "téléphone", pii.TELEPHONE),
+    ("Standard : 01.99.00.10.01", "01.99.00.10.01", "téléphone", pii.TELEPHONE),
+    ("Depuis l'étranger : +33 6 12 34 56 78", "+33 6 12 34 56 78", "téléphone", pii.TELEPHONE),
+    ("Tél. 0612345678", "0612345678", "téléphone", pii.TELEPHONE),
+    (f"Virement sur {IBAN} svp", IBAN, "IBAN", pii.IBAN),
+    ("IBAN FR7630006000011234567890189.", "FR7630006000011234567890189", "IBAN", pii.IBAN),
+    (f"Numéro de sécu : {SECU}", SECU, "sécurité sociale", pii.SECU),
+    ("NIR 185057800608491", "185057800608491", "sécurité sociale", pii.SECU),
+    (f"Carte {CARTE}, expire 12/27", CARTE, "carte bancaire", pii.CARTE),
+    ("Carte 5555-5555-5555-4444", "5555-5555-5555-4444", "carte bancaire", pii.CARTE),
+])
+def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
+    assert pii.detecter(texte) == [type_]
+    masque = pii.masquer(texte)
+    assert donnee not in masque and marque in masque
+    # Le reste du texte est gardé.
+    assert masque == texte.replace(donnee, marque)
+
+
+@pytest.mark.parametrize("texte", [
+    "Le contrat court du 2026-09-30 au 31/01/2027, à 14h30.",
+    "Montant annuel : 12 000 € (2400 € par mois), TVA 20 %.",
+    "Ticket INC-2026-0042 et TCK0001234 ; commande 1234567890.",
+    "Version 4.2.1 du client VPN, port 8443, 3 jours de télétravail.",
+    "Le plafond est de 25 euros par personne, 10 repas par mois.",
+    "Référence 2026 0930 1234 5678 (pas une carte : clé de Luhn fausse).",
+    "IBAN FR76 3000 6000 0112 3456 7890 188 (clé fausse).",
+    "N° 1 85 05 78 006 084 92 (clé fausse).",
+    "Écrire @support ou support@ dans le canal.",
+])
+def test_pas_de_faux_positif(texte):
+    assert pii.detecter(texte) == []
+    assert pii.masquer(texte) == texte
+
+
+def test_plusieurs_donnees_dans_un_meme_texte():
+    texte = f"{EMAIL}, {IBAN}, {SECU}, {CARTE}, 06 12 34 56 78"
+    assert pii.detecter(texte) == [
+        "e-mail", "IBAN", "sécurité sociale", "carte bancaire", "téléphone",
+    ]
+    assert pii.masquer(texte) == (
+        f"{pii.EMAIL}, {pii.IBAN}, {pii.SECU}, {pii.CARTE}, {pii.TELEPHONE}"
+    )
+
+
+def test_secu_corse():
+    corps = "269062A123456"  # 2 69 06 2A 123 456
+    cle = 97 - int(corps.replace("2A", "19")) % 97
+    texte = f"N° 2 69 06 2A 123 456 {cle:02d}"
+    assert pii.detecter(texte) == ["sécurité sociale"]
+
+
+@pytest.mark.parametrize(("fournisseur", "mode", "masquee"), [
+    ("openai", "cloud", True), ("bedrock", "cloud", True), ("ollama", "cloud", False),
+    ("ollama", "toujours", True), ("openai", "jamais", False),
+])
+def test_entree_selon_le_reglage(monkeypatch, fournisseur, mode, masquee):
+    monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
+    monkeypatch.setattr(config, "PII_ENTREE", mode)
+    question = f"Quel client a l'adresse {EMAIL} ?"
+    assert (EMAIL not in pii.entree(question)) is masquee
+
+
+def test_reglages_par_defaut_et_invalides(monkeypatch):
+    assert (config.PII_ENTREE, config.PII_SORTIE, config.PII_JOURNAL) == ("cloud", False, True)
+    monkeypatch.setenv("PII_ENTREE", "parfois")
+    try:
+        with pytest.raises(ValueError, match="PII_ENTREE"):
+            importlib.reload(config)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+
+
+# --- Entrée : le prompt envoyé au LLM -------------------------------------------------------
+
+@pytest.fixture
+def moteur_espion(mock_models, memory_backend, monkeypatch):
+    documents = [make_document(
+        f"Le client Delage paie par virement sur l'IBAN {IBAN}.", (1,),
+        source="clients.md", niveau="public",
+    )]
+    monkeypatch.setattr(ingest, "load_all", lambda: documents)
+    monkeypatch.setattr(config, "SIMILARITY_CUTOFF", 0.0)
+    SpyLLM.prompts = []
+    Settings.llm = SpyLLM()
+    return RagEngine(reindex=True, configure_models=False, backend=memory_backend)
+
+
+def test_prompt_cloud_sans_l_email_de_la_question(moteur_espion, monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    question = f"Quel client a l'adresse {EMAIL} ?"
+    moteur_espion.ask(question, get_user("alice"))
+    [prompt] = Settings.llm.prompts
+    assert EMAIL not in prompt
+    assert f"Quel client a l'adresse {pii.EMAIL} ?" in prompt
+
+
+def test_prompt_local_inchange_par_defaut(moteur_espion, monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    question = f"Quel client a l'adresse {EMAIL} ?"
+    moteur_espion.ask(question, get_user("alice"))
+    [prompt] = Settings.llm.prompts
+    assert EMAIL in prompt
+
+
+def test_embedding_garde_la_question_d_origine(moteur_espion, monkeypatch):
+    """La recherche (locale) se fait sur la vraie question, seul le LLM voit la masquée."""
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    vues = []
+    embed = Settings.embed_model
+    original = type(embed)._get_query_embedding
+    monkeypatch.setattr(
+        type(embed), "_get_query_embedding",
+        lambda self, requete: vues.append(requete) or original(self, requete),
+    )
+    moteur_espion.ask(f"Quel client a l'adresse {EMAIL} ?", get_user("alice"))
+    assert vues and all(EMAIL in v for v in vues)
+
+
+def test_orchestrateur_cloud_sans_l_email(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    moteur = FauxMoteur()
+    orch = Orchestrator(
+        moteur, get_user("alice"), AuditLog(f"sqlite:///{tmp_path / 'j.db'}"),
+        modele(appel("agent_documents"), appel("rechercher_documents")),
+    )
+    question = f"Mon adresse {EMAIL} reçoit-elle la paie ?"
+    orch.ask(question)
+    vus = [str(m.content) for messages in orch.model.vus for m in messages]
+    assert vus and not any(EMAIL in texte for texte in vus)
+    assert any(pii.EMAIL in texte for texte in vus)
+
+
+# --- Journal ---------------------------------------------------------------------------------
+
+def _questions(journal: AuditLog) -> list[str]:
+    with journal.engine.connect() as connexion:
+        return list(connexion.execute(select(JOURNAL.c.question)).scalars())
+
+
+def test_question_masquee_au_journal(tmp_path):
+    journal = AuditLog(f"sqlite:///{tmp_path / 'j.db'}")
+    journal.record("alice", f"Mon IBAN {IBAN} et mon mail {EMAIL} ?", ["documents"], [], 10)
+    [question] = _questions(journal)
+    assert IBAN not in question and EMAIL not in question
+    assert question == f"Mon IBAN {pii.IBAN} et mon mail {pii.EMAIL} ?"
+
+
+def test_journal_en_clair_si_coupe(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PII_JOURNAL", False)
+    journal = AuditLog(f"sqlite:///{tmp_path / 'j.db'}")
+    journal.record("alice", f"Mon mail {EMAIL} ?", [], [], 10)
+    assert _questions(journal) == [f"Mon mail {EMAIL} ?"]
+
+
+def test_question_de_l_orchestrateur_masquee_au_journal(tmp_path):
+    journal = AuditLog(f"sqlite:///{tmp_path / 'j.db'}")
+    orch = Orchestrator(
+        FauxMoteur(), get_user("alice"), journal,
+        modele(appel("agent_documents"), appel("rechercher_documents")),
+    )
+    orch.ask("Mon téléphone 06 12 34 56 78 est-il dans l'annuaire ?")
+    assert _questions(journal) == [f"Mon téléphone {pii.TELEPHONE} est-il dans l'annuaire ?"]
+
+
+# --- Sortie ----------------------------------------------------------------------------------
+
+class LLMQuiRecopie(SpyLLM):
+    """Recopie dans sa réponse l'IBAN qu'il a lu dans les extraits."""
+
+    def complete(self, prompt, **kwargs):
+        from llama_index.core.llms import CompletionResponse
+
+        self.prompts.append(prompt)
+        return CompletionResponse(text=f"Le virement se fait sur l'IBAN {IBAN}.")
+
+
+@pytest.fixture
+def api_sur_le_vrai_moteur(moteur_espion, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "JWT_SECRET", SECRET)
+    monkeypatch.setattr(config, "ACCOUNTS_FILE", str(RACINE / "comptes.json"))
+    Settings.llm = LLMQuiRecopie()
+    journal = AuditLog(f"sqlite:///{tmp_path / 'api.db'}")
+    app = api.create_app(moteur_espion, journal, modele(), FakeNotion())
+    with TestClient(app) as client:
+        jeton = client.post(
+            "/token", data={"username": "alice", "password": "alice-demo-2026"}
+        ).json()["access_token"]
+        yield client, {"Authorization": f"Bearer {jeton}"}
+
+
+def test_api_masque_l_iban_du_contexte_si_sortie_active(api_sur_le_vrai_moteur, monkeypatch):
+    client, entetes = api_sur_le_vrai_moteur
+    monkeypatch.setattr(config, "PII_SORTIE", True)
+    reponse = client.post("/ask", json={"question": "Comment paie Delage ?"}, headers=entetes)
+    assert reponse.status_code == 200
+    assert IBAN in Settings.llm.prompts[0]  # l'IBAN était bien dans le contexte
+    assert IBAN not in reponse.text
+    assert reponse.json()["answer"] == f"Le virement se fait sur l'IBAN {pii.IBAN}."
+
+
+def test_api_reponse_en_clair_par_defaut(api_sur_le_vrai_moteur):
+    client, entetes = api_sur_le_vrai_moteur
+    reponse = client.post("/ask", json={"question": "Comment paie Delage ?"}, headers=entetes)
+    assert IBAN in reponse.json()["answer"]
+
+
+def test_reponse_clients_masquee_si_sortie_active(monkeypatch, tmp_path):
+    """Résultat d'outil (fiche client avec e-mail et téléphone) renvoyé sans réécriture."""
+    monkeypatch.setattr(config, "PII_SORTIE", True)
+    monkeypatch.setattr(config, "NOTION_DATABASE_ID", "base")
+    monkeypatch.setattr(config, "NOTION_TOKEN", "")
+    orch = Orchestrator(
+        FauxMoteur(), get_user("chloe"), AuditLog(f"sqlite:///{tmp_path / 'j.db'}"),
+        modele(appel("agent_clients"), appel("rechercher_clients", nom="Boulangeries Delage")),
+        FakeNotion(),
+    )
+    reponse = orch.ask("Comment joindre Boulangeries Delage ?")
+    assert "Delage" in reponse.text
+    assert "compta@delage.example" not in reponse.text
+    assert "01 99 00 10 01" not in reponse.text
+    assert pii.EMAIL in reponse.text and pii.TELEPHONE in reponse.text
