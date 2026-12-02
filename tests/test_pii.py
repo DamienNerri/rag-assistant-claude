@@ -5,6 +5,7 @@ import importlib
 import pytest
 from fastapi.testclient import TestClient
 from llama_index.core import Settings
+from llama_index.core.llms import CompletionResponse
 from sqlalchemy import select
 
 from app import api, config, ingest, pii
@@ -37,6 +38,14 @@ CARTE = "4111 1111 1111 1111"
     ("NIR 185057800608491", "185057800608491", "sécurité sociale", pii.SECU),
     (f"Carte {CARTE}, expire 12/27", CARTE, "carte bancaire", pii.CARTE),
     ("Carte 5555-5555-5555-4444", "5555-5555-5555-4444", "carte bancaire", pii.CARTE),
+    # Corrections de la review 1
+    (f"Carte {CARTE} 12/27 cvv 123", CARTE, "carte bancaire", pii.CARTE),
+    ("Carte 4111.1111.1111.1111", "4111.1111.1111.1111", "carte bancaire", pii.CARTE),
+    ("Amex 3782 822463 10005", "3782 822463 10005", "carte bancaire", pii.CARTE),
+    ("IBAN fr76 3000 6000 0112 3456 7890 189", "fr76 3000 6000 0112 3456 7890 189", "IBAN",
+     pii.IBAN),
+    ("IBAN FR76-3000-6000-0112-3456-7890-189", "FR76-3000-6000-0112-3456-7890-189", "IBAN",
+     pii.IBAN),
 ])
 def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
     assert pii.detecter(texte) == [type_]
@@ -56,6 +65,9 @@ def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
     "IBAN FR76 3000 6000 0112 3456 7890 188 (clé fausse).",
     "N° 1 85 05 78 006 084 92 (clé fausse).",
     "Écrire @support ou support@ dans le canal.",
+    "SIRET 732 829 320 00074 et SIRET 73282932000074.",
+    "Dossiers 1000 2000 3000 4000 5000.",
+    "Horaires 08 30 12.00 13-30.",
 ])
 def test_pas_de_faux_positif(texte):
     assert pii.detecter(texte) == []
@@ -72,6 +84,15 @@ def test_plusieurs_donnees_dans_un_meme_texte():
     )
 
 
+def test_long_texte_sans_arobase_rapide():
+    """La regex de l'e-mail ne réessaie pas à chaque position d'un long mot (review 1)."""
+    import time
+
+    debut = time.perf_counter()
+    assert pii.masquer("a" * 50_000 + " " + "1" * 50_000) == "a" * 50_000 + " " + "1" * 50_000
+    assert time.perf_counter() - debut < 1
+
+
 def test_secu_corse():
     corps = "269062A123456"  # 2 69 06 2A 123 456
     cle = 97 - int(corps.replace("2A", "19")) % 97
@@ -84,10 +105,22 @@ def test_secu_corse():
     ("ollama", "toujours", True), ("openai", "jamais", False),
 ])
 def test_entree_selon_le_reglage(monkeypatch, fournisseur, mode, masquee):
+    for nom in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING_V2",
+                "LANGCHAIN_TRACING"):
+        monkeypatch.delenv(nom, raising=False)
     monkeypatch.setattr(config, "LLM_PROVIDER", fournisseur)
     monkeypatch.setattr(config, "PII_ENTREE", mode)
     question = f"Quel client a l'adresse {EMAIL} ?"
     assert (EMAIL not in pii.entree(question)) is masquee
+
+
+@pytest.mark.parametrize("variable", ["LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"])
+def test_entree_masquee_si_le_tracage_sort_du_mac(monkeypatch, variable):
+    """En local, le traçage LangSmith enverrait la question à ses serveurs (review 1)."""
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "PII_ENTREE", "cloud")
+    monkeypatch.setenv(variable, "true")
+    assert EMAIL not in pii.entree(f"Mon adresse {EMAIL}")
 
 
 def test_reglages_par_defaut_et_invalides(monkeypatch):
@@ -147,6 +180,34 @@ def test_embedding_garde_la_question_d_origine(moteur_espion, monkeypatch):
     assert vues and all(EMAIL in v for v in vues)
 
 
+def test_recherche_locale_sur_la_question_d_origine(moteur_espion, monkeypatch):
+    """Sans reranker llm, toute la recherche (BM25, seuil, cross-encoder) lit l'originale."""
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    from llama_index.core.base.base_retriever import BaseRetriever
+
+    vues = []
+
+    original = BaseRetriever.retrieve
+    monkeypatch.setattr(
+        BaseRetriever, "retrieve",
+        lambda self, requete: vues.append(requete.query_str) or original(self, requete),
+    )
+    moteur_espion.ask(f"Quel client a l'adresse {EMAIL} ?", get_user("alice"))
+    assert vues and all(EMAIL in v for v in vues)
+    assert EMAIL not in Settings.llm.prompts[0]
+
+
+def test_reranker_llm_voit_la_question_masquee(moteur_espion, monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    from app import models
+
+    monkeypatch.setattr(models, "get_llm", lambda: Settings.llm)
+    moteur_espion.ask(f"Quel client a l'adresse {EMAIL} ?", get_user("alice"))
+    assert len(Settings.llm.prompts) == 2  # le reranker, puis la réponse
+    assert all(EMAIL not in p for p in Settings.llm.prompts)
+
+
 def test_orchestrateur_cloud_sans_l_email(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
     moteur = FauxMoteur()
@@ -199,8 +260,6 @@ class LLMQuiRecopie(SpyLLM):
     """Recopie dans sa réponse l'IBAN qu'il a lu dans les extraits."""
 
     def complete(self, prompt, **kwargs):
-        from llama_index.core.llms import CompletionResponse
-
         self.prompts.append(prompt)
         return CompletionResponse(text=f"Le virement se fait sur l'IBAN {IBAN}.")
 

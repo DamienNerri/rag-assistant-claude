@@ -11,6 +11,7 @@ Trois usages, chacun avec son réglage (app/config.py) :
 - dans le journal d'audit, la question enregistrée (actif par défaut).
 """
 
+import os
 import re
 
 from app import config
@@ -21,24 +22,39 @@ IBAN = "[IBAN masqué]"
 SECU = "[n° de sécurité sociale masqué]"
 CARTE = "[carte bancaire masquée]"
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# Groupes de 4 caractères, séparés ou non par un espace ; le dernier en a de 1 à 4.
-_IBAN = re.compile(r"\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+# Le regard arrière évite de réessayer à chaque position d'un long mot sans « @ ».
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Groupes de 4 caractères, séparés ou non par un espace ou un tiret ; le dernier en a de 1 à 4.
+_IBAN = re.compile(
+    r"\b[A-Z]{2}[0-9]{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b", re.I
+)
 # Sexe, année, mois (01-12, ou 20-99 pour les cas particuliers), département (2A, 2B en
 # Corse), commune, ordre, clé.
 _SECU = re.compile(
     r"(?<![\w+])[12] ?[0-9]{2} ?(?:0[1-9]|1[0-2]|[2-9][0-9]) ?(?:[0-9]{2}|2[AB]) ?"
-    r"[0-9]{3} ?[0-9]{3} ?[0-9]{2}(?![\w])"
+    r"[0-9]{3} ?[0-9]{3} ?[0-9]{2}(?![\w])", re.I
 )
-_CARTE = re.compile(r"(?<![\w+])[0-9](?:[ -]?[0-9]){12,18}(?![\w])")
-# 0X XX XX XX XX, +33 X XX XX XX XX ou 0033… ; séparateurs espace, point ou tiret.
+# Cartes des réseaux courants (préfixe 3 à 6) : 19 ou 16 chiffres par groupes de 4, ou
+# 15 chiffres en 4-6-5 (American Express), avec le même séparateur partout. Longueurs fixes :
+# une date d'expiration collée n'emporte pas la carte, et un SIRET (14 chiffres, clé de Luhn
+# lui aussi) n'est jamais pris pour une carte.
+_CARTE = re.compile(
+    r"(?<![\w+])(?:"
+    r"[3-6][0-9]{3}(?P<a>[ .-]?)[0-9]{4}(?P=a)[0-9]{4}(?P=a)[0-9]{4}(?P=a)[0-9]{3}"
+    r"|[3-6][0-9]{3}(?P<b>[ .-]?)[0-9]{4}(?P=b)[0-9]{4}(?P=b)[0-9]{4}"
+    r"|3[47][0-9]{2}(?P<c>[ .-]?)[0-9]{6}(?P=c)[0-9]{5}"
+    r")(?![0-9])"
+)
+# 0X XX XX XX XX, +33 X XX XX XX XX ou 0033… ; même séparateur (espace, point, tiret ou rien)
+# partout. Limite connue : une référence de 10 chiffres commençant par 0 est masquée aussi.
 _TELEPHONE = re.compile(
-    r"(?<![\w+])(?:\+33 ?(?:\(0\) ?)?|0033 ?|0)[1-9](?:[ .-]?[0-9]{2}){4}(?![\w])"
+    r"(?<![\w+])(?:\+33 ?(?:\(0\) ?)?|0033 ?|0)[1-9]"
+    r"(?P<s>[ .-]?)[0-9]{2}(?P=s)[0-9]{2}(?P=s)[0-9]{2}(?P=s)[0-9]{2}(?![\w])"
 )
 
 
 def _chiffres(texte: str) -> str:
-    return re.sub(r"[ .-]", "", texte)
+    return re.sub(r"[ .-]", "", texte).upper()
 
 
 def _iban_valide(texte: str) -> bool:
@@ -50,7 +66,7 @@ def _iban_valide(texte: str) -> bool:
 
 
 def _secu_valide(texte: str) -> bool:
-    compact = _chiffres(texte).upper()
+    compact = _chiffres(texte)
     corps, cle = compact[:13], int(compact[13:])
     # Corse : 2A vaut 19, 2B vaut 18 dans le calcul de la clé.
     corps = corps.replace("2A", "19").replace("2B", "18")
@@ -77,36 +93,47 @@ _RECONNAISSEURS = (
 )
 
 
-def _remplacer(motif: re.Pattern, valide, marque: str, texte: str, trouves: list) -> str:
-    def remplacer(trouve: re.Match) -> str:
-        if valide is not None and not valide(trouve[0]):
-            return trouve[0]
-        trouves.append(trouve[0])
-        return marque
+def _traiter(texte: str) -> tuple[str, list[str]]:
+    """(texte masqué, types trouvés)."""
+    types = []
+    for nom, motif, valide, marque in _RECONNAISSEURS:
+        trouves = []
 
-    return motif.sub(remplacer, texte)
+        def remplacer(trouve: re.Match, valide=valide, marque=marque, trouves=trouves) -> str:
+            if valide is not None and not valide(trouve[0]):
+                return trouve[0]
+            trouves.append(trouve[0])
+            return marque
+
+        texte = motif.sub(remplacer, texte)
+        if trouves:
+            types.append(nom)
+    return texte, types
 
 
 def detecter(texte: str) -> list[str]:
     """Types de données personnelles trouvés dans `texte` (« e-mail », « IBAN »…)."""
-    types = []
-    for nom, motif, valide, marque in _RECONNAISSEURS:
-        trouves: list = []
-        texte = _remplacer(motif, valide, marque, texte, trouves)
-        if trouves:
-            types.append(nom)
-    return types
+    return _traiter(texte)[1]
 
 
 def masquer(texte: str) -> str:
     """`texte` où chaque donnée personnelle est remplacée par sa marque (« [IBAN masqué] »)."""
-    for _nom, motif, valide, marque in _RECONNAISSEURS:
-        texte = _remplacer(motif, valide, marque, texte, [])
-    return texte
+    return _traiter(texte)[0]
+
+
+def _tracage_actif() -> bool:
+    """Traçage LangSmith (variables lues par le SDK, hors de app/config.py) : il envoie la
+    question aux serveurs de LangSmith."""
+    return any(
+        os.getenv(nom, "").strip().lower() == "true"
+        for nom in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING_V2",
+                    "LANGCHAIN_TRACING")
+    )
 
 
 def vers_le_cloud() -> bool:
-    return config.LLM_PROVIDER.lower() != "ollama"
+    """La question sort-elle du Mac ? LLM cloud, ou traçage LangSmith actif."""
+    return config.LLM_PROVIDER.lower() != "ollama" or _tracage_actif()
 
 
 def entree(question: str) -> str:

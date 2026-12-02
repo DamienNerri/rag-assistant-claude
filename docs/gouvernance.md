@@ -27,7 +27,10 @@ Protections en place :
 - droits par niveau (`acces.json`) appliqués dans la recherche elle-même : un extrait interdit n'est jamais retrouvé, et la réponse est la même qu'un document soit absent ou interdit ;
 - agents réservés à certains rôles (Clients pour finance, Audit pour direction) ;
 - API : mots de passe hachés (Argon2), jeton JWT de durée limitée, débit limité sur `/token`, taille des requêtes bornée ;
-- aucun masquage automatique des données personnelles pour l'instant : une question qui contient un nom ou un numéro est gardée telle quelle dans le journal.
+- masquage des données personnelles (`app/pii.py`, TKT-36) : e-mail, téléphone français, IBAN, n° de sécurité sociale et carte bancaire, par motifs avec contrôle de la clé (IBAN, sécurité sociale, Luhn). Les noms ne sont pas masqués. Trois réglages :
+  - `PII_ENTREE` (`cloud` par défaut) : la question est masquée avant d'aller au LLM quand elle sort du Mac (LLM cloud, ou traçage LangSmith actif) ; `toujours` ou `jamais` pour forcer. La recherche, locale, garde la question d'origine (sauf le reranker `llm`, qui est un LLM). Les **extraits** envoyés au LLM cloud ne sont pas masqués. Conséquence : en cloud, l'agent Clients ne peut plus chercher un client par son e-mail ou son téléphone, et le RAG peut répondre « introuvable » à une question qui cite une adresse ;
+  - `PII_SORTIE` (`false` par défaut) : la réponse (API et ligne de commande, RAG et agents) est masquée. Coupé par défaut, car l'annuaire interne contient des téléphones qu'un salarié a le droit de lire ;
+  - `PII_JOURNAL` (`true` par défaut) : la question enregistrée au journal d'audit est masquée. Les questions enregistrées avant TKT-36 restent en clair (et l'outil `consultations` les affiche) jusqu'à leur purge.
 
 ## 3. Conservation du journal d'audit
 

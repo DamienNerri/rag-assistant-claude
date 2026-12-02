@@ -149,7 +149,7 @@ class AuditLog:
             connexion.execute(JOURNAL.insert().values(
                 horodatage=_maintenant(),
                 login=_texte(login),
-                question=_texte(pii.journal(_texte(question))),
+                question=pii.journal(_texte(question)),
                 agents=_liste([_nom_agent(a) for a in _elements(agents)]),
                 sources=_liste(_elements(sources)),
                 duree_ms=round(duree_ms),

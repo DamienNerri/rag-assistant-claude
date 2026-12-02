@@ -157,10 +157,16 @@ class RagEngine:
             # Pas SIMPLE_SUMMARIZE : il envoie les extraits comme une liste Python.
             response_mode=ResponseMode.COMPACT,
         )
-        # Le LLM (reranker, réponse) voit la question masquée selon PII_ENTREE ; l'embedding,
-        # toujours local, garde l'originale pour bien chercher.
-        requete = QueryBundle(pii.entree(question), custom_embedding_strs=[question])
-        noeuds = moteur.retrieve(requete)
+        # Le LLM voit la question masquée selon PII_ENTREE. La recherche est locale (embedding
+        # Ollama, BM25, seuil, cross-encoder) : elle garde la question d'origine, sauf avec le
+        # reranker llm, qui la lit aussi. Alors seul l'embedding dense garde l'originale.
+        masquee = pii.entree(question)
+        if config.RERANKER.lower() == "llm":
+            recherche = QueryBundle(masquee, custom_embedding_strs=[question])
+        else:
+            recherche = QueryBundle(question)
+        requete = QueryBundle(masquee)
+        noeuds = moteur.retrieve(recherche)
         if not noeuds:
             return Answer(config.NOT_FOUND)  # sans appeler le LLM
 
