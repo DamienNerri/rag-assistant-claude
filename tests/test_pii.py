@@ -46,6 +46,18 @@ CARTE = "4111 1111 1111 1111"
      pii.IBAN),
     ("IBAN FR76-3000-6000-0112-3456-7890-189", "FR76-3000-6000-0112-3456-7890-189", "IBAN",
      pii.IBAN),
+    # Corrections de la review 2 : mot ou cryptogramme collé, espaces insécables
+    ("Virement BE68 5390 0754 7034 de Paul", "BE68 5390 0754 7034", "IBAN", pii.IBAN),
+    ("Virement BE68539007547034 de Paul", "BE68539007547034", "IBAN", pii.IBAN),
+    ("ES91 2100 0418 4502 0005 1332 et merci", "ES91 2100 0418 4502 0005 1332", "IBAN",
+     pii.IBAN),
+    (f"IBAN {IBAN} PAIEMENT", IBAN, "IBAN", pii.IBAN),
+    (f"Carte {CARTE} 123", CARTE, "carte bancaire", pii.CARTE),
+    ("Carte 4111-1111-1111-1111-123 merci", "4111-1111-1111-1111", "carte bancaire", pii.CARTE),
+    ("Carte 4111\u00a01111\u00a01111\u00a01111", "4111\u00a01111\u00a01111\u00a01111",
+     "carte bancaire", pii.CARTE),
+    ("Tél 06\u202f12\u202f34\u202f56\u202f78", "06\u202f12\u202f34\u202f56\u202f78",
+     "téléphone", pii.TELEPHONE),
 ])
 def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
     assert pii.detecter(texte) == [type_]
@@ -66,7 +78,7 @@ def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
     "N° 1 85 05 78 006 084 92 (clé fausse).",
     "Écrire @support ou support@ dans le canal.",
     "SIRET 732 829 320 00074 et SIRET 73282932000074.",
-    "Dossiers 1000 2000 3000 4000 5000.",
+    "Dossiers 4000 2000 3000 4000 5000.",
     "Horaires 08 30 12.00 13-30.",
 ])
 def test_pas_de_faux_positif(texte):
@@ -88,9 +100,10 @@ def test_long_texte_sans_arobase_rapide():
     """La regex de l'e-mail ne réessaie pas à chaque position d'un long mot (review 1)."""
     import time
 
+    texte = "a" * 100_000 + " " + "1" * 100_000
     debut = time.perf_counter()
-    assert pii.masquer("a" * 50_000 + " " + "1" * 50_000) == "a" * 50_000 + " " + "1" * 50_000
-    assert time.perf_counter() - debut < 1
+    assert pii.masquer(texte) == texte
+    assert time.perf_counter() - debut < 2  # l'ancienne regex mettait plus d'une minute
 
 
 def test_secu_corse():
@@ -181,7 +194,7 @@ def test_embedding_garde_la_question_d_origine(moteur_espion, monkeypatch):
 
 
 def test_recherche_locale_sur_la_question_d_origine(moteur_espion, monkeypatch):
-    """Sans reranker llm, toute la recherche (BM25, seuil, cross-encoder) lit l'originale."""
+    """Sans reranker llm, le retriever (dense, et BM25 en hybride) lit l'originale."""
     monkeypatch.setattr(config, "LLM_PROVIDER", "openai")
     from llama_index.core.base.base_retriever import BaseRetriever
 
@@ -203,9 +216,17 @@ def test_reranker_llm_voit_la_question_masquee(moteur_espion, monkeypatch):
     from app import models
 
     monkeypatch.setattr(models, "get_llm", lambda: Settings.llm)
+    vues = []
+    embed = Settings.embed_model
+    original = type(embed)._get_query_embedding
+    monkeypatch.setattr(
+        type(embed), "_get_query_embedding",
+        lambda self, requete: vues.append(requete) or original(self, requete),
+    )
     moteur_espion.ask(f"Quel client a l'adresse {EMAIL} ?", get_user("alice"))
     assert len(Settings.llm.prompts) == 2  # le reranker, puis la réponse
     assert all(EMAIL not in p for p in Settings.llm.prompts)
+    assert vues and all(EMAIL in v for v in vues)  # l'embedding dense garde l'originale
 
 
 def test_orchestrateur_cloud_sans_l_email(monkeypatch, tmp_path):

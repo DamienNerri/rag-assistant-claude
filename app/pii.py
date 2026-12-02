@@ -24,9 +24,14 @@ CARTE = "[carte bancaire masquée]"
 
 # Le regard arrière évite de réessayer à chaque position d'un long mot sans « @ ».
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Séparateurs : espace (insécable compris, fréquent dans un texte copié), point, tiret.
+_SEP = "[ .\u00a0\u202f-]"
 # Groupes de 4 caractères, séparés ou non par un espace ou un tiret ; le dernier en a de 1 à 4.
+# Insensible à la casse : le motif peut avaler un mot qui suit (« … 7034 de Paul »), d'où
+# l'essai de préfixes plus courts quand la clé échoue (_iban_plus_court).
 _IBAN = re.compile(
-    r"\b[A-Z]{2}[0-9]{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b", re.I
+    r"\b[A-Z]{2}[0-9]{2}(?:[ \u00a0\u202f-]?[A-Z0-9]{4}){2,7}"
+    r"(?:[ \u00a0\u202f-]?[A-Z0-9]{1,4})?\b", re.I
 )
 # Sexe, année, mois (01-12, ou 20-99 pour les cas particuliers), département (2A, 2B en
 # Corse), commune, ordre, clé.
@@ -37,24 +42,26 @@ _SECU = re.compile(
 # Cartes des réseaux courants (préfixe 3 à 6) : 19 ou 16 chiffres par groupes de 4, ou
 # 15 chiffres en 4-6-5 (American Express), avec le même séparateur partout. Longueurs fixes :
 # une date d'expiration collée n'emporte pas la carte, et un SIRET (14 chiffres, clé de Luhn
-# lui aussi) n'est jamais pris pour une carte.
+# lui aussi) n'est jamais pris pour une carte. Une carte de 16 chiffres suivie de son
+# cryptogramme ressemble à une de 19 : on réessaie les 16 premiers (_carte_plus_courte).
+# Limite : les cartes Diners de 14 chiffres ne sont pas masquées (même longueur qu'un SIRET).
 _CARTE = re.compile(
     r"(?<![\w+])(?:"
-    r"[3-6][0-9]{3}(?P<a>[ .-]?)[0-9]{4}(?P=a)[0-9]{4}(?P=a)[0-9]{4}(?P=a)[0-9]{3}"
-    r"|[3-6][0-9]{3}(?P<b>[ .-]?)[0-9]{4}(?P=b)[0-9]{4}(?P=b)[0-9]{4}"
-    r"|3[47][0-9]{2}(?P<c>[ .-]?)[0-9]{6}(?P=c)[0-9]{5}"
+    rf"[3-6][0-9]{{3}}(?P<a>{_SEP}?)[0-9]{{4}}(?P=a)[0-9]{{4}}(?P=a)[0-9]{{4}}(?P=a)[0-9]{{3}}"
+    rf"|[3-6][0-9]{{3}}(?P<b>{_SEP}?)[0-9]{{4}}(?P=b)[0-9]{{4}}(?P=b)[0-9]{{4}}"
+    rf"|3[47][0-9]{{2}}(?P<c>{_SEP}?)[0-9]{{6}}(?P=c)[0-9]{{5}}"
     r")(?![0-9])"
 )
 # 0X XX XX XX XX, +33 X XX XX XX XX ou 0033… ; même séparateur (espace, point, tiret ou rien)
 # partout. Limite connue : une référence de 10 chiffres commençant par 0 est masquée aussi.
 _TELEPHONE = re.compile(
     r"(?<![\w+])(?:\+33 ?(?:\(0\) ?)?|0033 ?|0)[1-9]"
-    r"(?P<s>[ .-]?)[0-9]{2}(?P=s)[0-9]{2}(?P=s)[0-9]{2}(?P=s)[0-9]{2}(?![\w])"
+    rf"(?P<s>{_SEP}?)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?![\w])"
 )
 
 
 def _chiffres(texte: str) -> str:
-    return re.sub(r"[ .-]", "", texte).upper()
+    return re.sub(_SEP, "", texte).upper()
 
 
 def _iban_valide(texte: str) -> bool:
@@ -82,28 +89,54 @@ def _luhn(texte: str) -> bool:
     return total % 10 == 0
 
 
+def _iban_plus_court(texte: str) -> str | None:
+    """Le candidat sans son dernier groupe, tant qu'il peut encore être un IBAN."""
+    court = re.sub(r"[ \u00a0\u202f-]?[A-Za-z0-9]{1,4}$", "", texte)
+    return court if len(_chiffres(court)) >= 15 else None
+
+
+def _carte_plus_courte(texte: str) -> str | None:
+    """19 chiffres : les 16 premiers (une carte suivie de son cryptogramme)."""
+    if len(_chiffres(texte)) != 19:
+        return None
+    seizieme = [i for i, c in enumerate(texte) if c.isdigit()][15]
+    return texte[: seizieme + 1]
+
+
 # Dans cet ordre : un IBAN ou un numéro de sécurité sociale contient des suites de chiffres
 # qu'on prendrait sinon pour une carte ou un téléphone. Les marques ne contiennent aucun chiffre.
+# (type, motif, contrôle de la clé, préfixe plus court à essayer si elle échoue, marque)
 _RECONNAISSEURS = (
-    ("e-mail", _EMAIL, None, EMAIL),
-    ("IBAN", _IBAN, _iban_valide, IBAN),
-    ("sécurité sociale", _SECU, _secu_valide, SECU),
-    ("carte bancaire", _CARTE, _luhn, CARTE),
-    ("téléphone", _TELEPHONE, None, TELEPHONE),
+    ("e-mail", _EMAIL, None, None, EMAIL),
+    ("IBAN", _IBAN, _iban_valide, _iban_plus_court, IBAN),
+    ("sécurité sociale", _SECU, _secu_valide, None, SECU),
+    ("carte bancaire", _CARTE, _luhn, _carte_plus_courte, CARTE),
+    ("téléphone", _TELEPHONE, None, None, TELEPHONE),
 )
+
+
+def _valide(candidat: str, valide, plus_court) -> str | None:
+    """Le plus long préfixe de `candidat` dont la clé est bonne, ou None."""
+    while candidat is not None:
+        if valide is None or valide(candidat):
+            return candidat
+        candidat = plus_court(candidat) if plus_court else None
+    return None
 
 
 def _traiter(texte: str) -> tuple[str, list[str]]:
     """(texte masqué, types trouvés)."""
     types = []
-    for nom, motif, valide, marque in _RECONNAISSEURS:
+    for nom, motif, valide, plus_court, marque in _RECONNAISSEURS:
         trouves = []
 
-        def remplacer(trouve: re.Match, valide=valide, marque=marque, trouves=trouves) -> str:
-            if valide is not None and not valide(trouve[0]):
+        def remplacer(trouve: re.Match, valide=valide, plus_court=plus_court, marque=marque,
+                      trouves=trouves) -> str:
+            donnee = _valide(trouve[0], valide, plus_court)
+            if donnee is None:
                 return trouve[0]
-            trouves.append(trouve[0])
-            return marque
+            trouves.append(donnee)
+            return marque + trouve[0][len(donnee):]
 
         texte = motif.sub(remplacer, texte)
         if trouves:
