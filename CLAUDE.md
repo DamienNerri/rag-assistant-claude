@@ -15,6 +15,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 - `data/` : données générées ou bases locales (non commitées, sauf `helpdesk.sql` et `suivi_clients_notion.csv`).
 - `eval/` : questions de référence et évaluation.
 - `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
+- `docs/gouvernance.md` : flux de données, RGPD, AI Act, conservation du journal, validation d'un modèle.
 - `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
 - `.github/workflows/ci.yml` : CI (ruff + pytest, puis image Docker) sur push vers `main` et sur pull request.
 
@@ -39,6 +40,14 @@ API (avec `JWT_SECRET` dans `.env`), puis http://localhost:8000/docs :
 
 ```bash
 uvicorn app.api:app --reload
+```
+
+Purger le journal d'audit (questions et échecs de connexion plus vieux que
+`AUDIT_RETENTION_JOURS`, 180 jours par défaut ; `--jours N` pour une autre durée ; dans Docker :
+`docker compose run --rm --no-deps api python -m scripts.purger_journal`). Voir `docs/gouvernance.md` :
+
+```bash
+python -m scripts.purger_journal
 ```
 
 Régénérer `comptes.json` :

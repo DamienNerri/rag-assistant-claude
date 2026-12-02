@@ -313,3 +313,21 @@ def test_modeles_par_defaut_et_exemple_identiques():
 
 def defauts_dim(env):
     return re.search(r"^EMBED_DIM=(\d+)$", env, re.M)[1]
+
+
+def test_gouvernance_et_purge_documentees():
+    """TKT-37 : document de gouvernance lié, commande de purge dans le README et CLAUDE.md."""
+    claude = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "](docs/gouvernance.md)" in README
+    for page in (README, claude):
+        assert "python -m scripts.purger_journal" in page
+        assert "AUDIT_RETENTION_JOURS" in page
+    gouvernance = (RACINE / "docs/gouvernance.md").read_text(encoding="utf-8")
+    titres = re.findall(r"^## \d\. (.+)$", gouvernance, re.M)
+    assert titres == [
+        "Flux de données", "Données personnelles et protections",
+        "Conservation du journal d'audit", "AI Act", "RGPD", "Validation d'un modèle",
+    ]
+    assert "python -m scripts.purger_journal" in gouvernance
+    for lien in re.findall(r"\]\(([^)\s]+)\)", gouvernance):
+        assert (RACINE / "docs" / lien).exists(), lien

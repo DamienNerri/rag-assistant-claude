@@ -26,6 +26,7 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 from app import config
 from app.access import agents_connus
 
+# Même borne que le maximum de config.AUDIT_RETENTION_JOURS : à changer ensemble.
 JOURS_MAX = 3650
 
 _metadata = MetaData()
@@ -167,6 +168,21 @@ class AuditLog:
                 adresse=_texte(adresse),
                 motif=motif,
             ))
+
+    def purger(self, jours: int | None = None) -> tuple[int, int]:
+        """Supprime les entrées strictement plus vieilles que `jours` jours (par défaut
+        config.AUDIT_RETENTION_JOURS), dans le journal des questions et dans celui des échecs
+        de connexion. Renvoie le nombre de lignes supprimées dans chacun.
+
+        Une entrée pile à la limite est gardée. Les deux suppressions forment une seule
+        transaction : on ne purge jamais une table sans l'autre.
+        """
+        jours = _valider_jours(config.AUDIT_RETENTION_JOURS if jours is None else jours)
+        limite = _maintenant() - timedelta(days=jours)
+        with self.engine.begin() as connexion:
+            questions = connexion.execute(JOURNAL.delete().where(JOURNAL.c.horodatage < limite))
+            echecs = connexion.execute(ECHECS.delete().where(ECHECS.c.horodatage < limite))
+            return questions.rowcount, echecs.rowcount
 
     def _entrees(self, jours: int) -> list:
         """Entrées des `jours` derniers jours, de la plus ancienne à la plus récente."""

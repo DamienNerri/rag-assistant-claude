@@ -424,3 +424,77 @@ def test_colonne_obligatoire_jamais_ajoutee(tmp_path, monkeypatch):
 def test_centile_sans_flottant(pourcentage):
     valeurs = list(range(1, 101))
     assert audit.centile(valeurs, pourcentage) == pourcentage
+
+
+# --- Purge (TKT-37) -----------------------------------------------------------------------
+
+MAINTENANT = datetime(2026, 6, 30, 12, 0, 0)
+
+
+def _ajouter(journal, table, horodatage, **champs):
+    """Ligne écrite directement, à un horodatage connu."""
+    if table is JOURNAL:
+        champs = {"login": "alice", "question": "q", "agents": "[]", "sources": "[]",
+                  "duree_ms": 1} | champs
+    else:
+        champs = {"login": "alice", "adresse": "127.0.0.1", "motif": "mot de passe"} | champs
+    with journal.engine.begin() as connexion:
+        connexion.execute(table.insert().values(horodatage=horodatage, **champs))
+
+
+def _questions(journal, table=JOURNAL):
+    with journal.engine.connect() as connexion:
+        return sorted(e.login for e in connexion.execute(table.select()).all())
+
+
+def test_purge_supprime_seulement_les_entrees_trop_vieilles(journal, monkeypatch):
+    monkeypatch.setattr(audit, "_maintenant", lambda: MAINTENANT)
+    limite = MAINTENANT - timedelta(days=30)
+    for table in (JOURNAL, audit.ECHECS):
+        _ajouter(journal, table, limite - timedelta(days=400), login="tres_vieux")
+        _ajouter(journal, table, limite - timedelta(seconds=1), login="juste_avant")
+        _ajouter(journal, table, limite, login="pile_a_la_limite")
+        _ajouter(journal, table, limite + timedelta(seconds=1), login="juste_apres")
+        _ajouter(journal, table, MAINTENANT, login="aujourd_hui")
+
+    assert journal.purger(30) == (2, 2)
+
+    gardees = ["aujourd_hui", "juste_apres", "pile_a_la_limite"]
+    assert _questions(journal) == gardees
+    assert _questions(journal, audit.ECHECS) == gardees
+    # Rien de plus à supprimer : la purge est rejouable.
+    assert journal.purger(30) == (0, 0)
+
+
+def test_purge_par_defaut_lit_la_duree_du_reglage(journal, monkeypatch):
+    monkeypatch.setattr(audit, "_maintenant", lambda: MAINTENANT)
+    monkeypatch.setattr(config, "AUDIT_RETENTION_JOURS", 10)
+    _ajouter(journal, JOURNAL, MAINTENANT - timedelta(days=11), login="vieux")
+    _ajouter(journal, JOURNAL, MAINTENANT - timedelta(days=9), login="recent")
+    _ajouter(journal, audit.ECHECS, MAINTENANT - timedelta(days=11), login="vieux")
+
+    assert journal.purger() == (1, 1)
+    assert _questions(journal) == ["recent"]
+    assert _questions(journal, audit.ECHECS) == []
+
+
+def test_purge_d_un_journal_vide(journal):
+    assert journal.purger(1) == (0, 0)
+
+
+def test_purge_garde_les_stats_recentes(journal):
+    enregistrer(journal)
+    journal.record_echec("bob", "10.0.0.1", "mot de passe")
+    assert journal.purger(1) == (0, 0)
+    assert journal.stats().startswith("1 question(s)")
+
+
+@pytest.mark.parametrize("jours", [0, -1, -30, 3651, True, 1.5, "abc", None])
+def test_purge_duree_invalide_erreur_claire(journal, monkeypatch, jours):
+    if jours is None:
+        # Réglage invalide posé à la main (le chargement de config le refuserait déjà).
+        monkeypatch.setattr(config, "AUDIT_RETENTION_JOURS", 0)
+    _ajouter(journal, JOURNAL, datetime(2000, 1, 1), login="vieux")
+    with pytest.raises(ValueError, match="jours doit être un entier entre 1 et 3650"):
+        journal.purger(jours)
+    assert _questions(journal) == ["vieux"]  # rien n'a été supprimé
