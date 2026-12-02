@@ -15,6 +15,7 @@ Notion, en respectant les droits de chaque utilisateur. Construit ticket par tic
 - `data/` : données générées ou bases locales (non commitées, sauf `helpdesk.sql` et `suivi_clients_notion.csv`).
 - `eval/` : questions de référence et évaluation.
 - `bench/` : banc d'essai des modèles ; résultats bruts dans `bench/results/`.
+- `docs/gouvernance.md` : flux de données, RGPD, AI Act, conservation du journal, validation d'un modèle.
 - `docs/journal/` : journal des tests, une entrée par ticket (format dans `docs/journal/README.md`).
 - `.github/workflows/ci.yml` : CI (ruff + pytest, puis image Docker) sur push vers `main` et sur pull request.
 
@@ -39,6 +40,14 @@ API (avec `JWT_SECRET` dans `.env`), puis http://localhost:8000/docs :
 
 ```bash
 uvicorn app.api:app --reload
+```
+
+Purger le journal d'audit (questions et échecs de connexion plus vieux que
+`AUDIT_RETENTION_JOURS`, 180 jours par défaut ; `--jours N` pour une autre durée ; dans Docker :
+`docker compose run --rm --no-deps api python -m scripts.purger_journal`). Voir `docs/gouvernance.md` :
+
+```bash
+python -m scripts.purger_journal
 ```
 
 Régénérer `comptes.json` :
@@ -73,12 +82,32 @@ python -m bench.run --rapide
 python -m bench.run --llm qwen3.5:9b
 python -m bench.run --pull
 python -m bench.run --nettoyer
+python -m bench.run --rapide --questions eval/questions.json
+python -m bench.run --llm qwen3.5:9b --embed embeddinggemma --questions eval/questions.json --recherche hybride --reranker llm
 ```
 
 - `--rapide` : modèles installés, peu de questions.
 - `--llm` : un seul LLM (`--embed` pour un embedding).
 - `--pull` : télécharge les modèles manquants.
 - `--nettoyer` : propose de supprimer les modèles non retenus.
+- `--recherche` (vectoriel, hybride) et `--reranker` (llm, un cross-encoder, ou vide) : mode de
+  recherche mesuré, noté dans les résultats (défaut : celui du `.env`).
+- `--questions` : un autre fichier de questions. `eval/questions.json` (questions de l'évaluation,
+  avec leur catégorie) marche aussi : le banc écarte alors les questions de droits et celles
+  du helpdesk, qu'il n'indexe pas.
+
+Évaluation (`eval/questions.json` : au moins 35 questions, chacune avec sa catégorie, son
+utilisateur et sa source ; le RAG lit l'index existant, sans le recréer) :
+
+```bash
+python -m eval.calibrer_seuil
+python -m eval.run_eval
+```
+
+Recherche hybride (BM25 + vecteurs, Qdrant seulement) et reranker : `RECHERCHE=hybride`,
+`RERANKER=llm` dans `.env` (ou devant `python -m eval.run_eval`). Passer en hybride oblige à
+réindexer (`--reindex`) : l'index a besoin des vecteurs creux. En hybride, le seuil ne filtre
+que la partie dense (`app/creux.py`).
 
 Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
 (suffixe `-2`, `-3`… si un banc du même jour existe déjà).

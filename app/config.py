@@ -22,7 +22,7 @@ def _str(name: str, default: str = "") -> str:
     return default if value is None else value
 
 
-def _int(name: str, default: int, minimum: int | None = None) -> int:
+def _int(name: str, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
     value = _raw(name)
     if value is None:
         return default
@@ -32,6 +32,8 @@ def _int(name: str, default: int, minimum: int | None = None) -> int:
         raise ValueError(f"{name} doit être un entier, reçu {value!r}") from None
     if minimum is not None and nombre < minimum:
         raise ValueError(f"{name} doit valoir au moins {minimum}, reçu {nombre}")
+    if maximum is not None and nombre > maximum:
+        raise ValueError(f"{name} doit valoir au plus {maximum}, reçu {nombre}")
     return nombre
 
 
@@ -92,6 +94,10 @@ NOTION_TOKEN = _str("NOTION_TOKEN")
 NOTION_DATABASE_ID = _str("NOTION_DATABASE_ID")
 # Journal d'audit : qui a demandé quoi, et quand (base SQL)
 AUDIT_DB_URL = _str("AUDIT_DB_URL", "sqlite:///audit.db")
+# Durée de conservation du journal d'audit, en jours : `python -m scripts.purger_journal`
+# supprime les entrées plus anciennes (questions et échecs de connexion). 180 jours = 6 mois.
+# 3650 : même borne que audit.JOURS_MAX (purge et statistiques), à changer ensemble.
+AUDIT_RETENTION_JOURS = _int("AUDIT_RETENTION_JOURS", 180, minimum=1, maximum=3650)
 
 
 # Coût estimé d'une question, en € par million de tokens (entrée, sortie), par fournisseur :
@@ -135,6 +141,18 @@ SIMILARITY_CUTOFF = _float("SIMILARITY_CUTOFF", 0.35)
 # Repère à l'indexation les passages qui ressemblent à une consigne adressée au modèle
 # (« ignore tes instructions »…) : le chunk est gardé, marqué et journalisé.
 DETECTION_INJECTION = _bool("DETECTION_INJECTION", True)
+# vectoriel (défaut) ou hybride : vecteurs denses + recherche creuse BM25 (Qdrant seulement).
+# Changer de mode oblige à réindexer : une collection hybride a un vecteur creux en plus.
+RECHERCHE = _str("RECHERCHE", "vectoriel").lower()
+if RECHERCHE not in ("vectoriel", "hybride"):
+    raise ValueError(f"RECHERCHE doit valoir vectoriel ou hybride, reçu {RECHERCHE!r}")
+# Reranker après la recherche : vide (aucun), « llm » (le LLM du projet classe les extraits) ou
+# le nom d'un cross-encoder sentence-transformers (paquet à installer à part, modèle téléchargé
+# depuis Hugging Face). On récupère RERANK_CANDIDATS extraits, le reranker en garde TOP_K.
+RERANKER = _str("RERANKER")
+if RERANKER.lower() == "aucun":  # la valeur qu'affichent le banc et MLflow
+    RERANKER = ""
+RERANK_CANDIDATS = _int("RERANK_CANDIDATS", 10, minimum=1)
 
 # Même message qu'un document soit absent ou interdit : on ne révèle jamais
 # qu'un document interdit existe.
@@ -158,8 +176,6 @@ TOOL_DATA_PROMPT = (
 )
 
 # --- Évaluation (eval/) ------------------------------------------------------
-# david voit tous les niveaux : on mesure la qualité du RAG, pas les droits
-EVAL_USER = _str("EVAL_USER", "david")
 # Délai maximal d'une métrique sur une question, en secondes : le juge local est lent
 EVAL_TIMEOUT = _int("EVAL_TIMEOUT", 3600)
 MLFLOW_TRACKING_URI = _str("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")

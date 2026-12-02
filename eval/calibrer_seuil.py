@@ -1,7 +1,8 @@
 """Calibrage du seuil de similarité : python -m eval.calibrer_seuil
 
 Pour chaque question de référence, mesure le meilleur score (recherche sans seuil, en tant
-que david), compare les questions avec et sans réponse, et propose un seuil. Lit l'index
+que david), compare les questions avec et sans réponse, et propose un seuil. Les questions
+« interdit » sont écartées : david voit leur réponse. Lit l'index
 existant sans jamais le recréer, et n'appelle pas le LLM. Si le modèle d'embeddings change,
 réindexer puis relancer : les scores de deux modèles ne sont pas comparables. Vérifier la
 source entre crochets : un document non indexé fausse le score de sa question.
@@ -46,8 +47,52 @@ class Proposition:
         return self.plus_faible_avec <= self.plus_fort_sans
 
 
+# Catégories des questions de référence. Les deux dernières attendent un refus (NOT_FOUND) :
+# rien dans les documents, ou réponse dans un document que l'utilisateur n'a pas le droit de voir.
+CATEGORIES = ("directe", "lexicale", "paraphrase", "sans_reponse", "interdit")
+A_REFUSER = ("sans_reponse", "interdit")
+CHAMPS = {"question", "categorie", "utilisateur", "source", "section", "reference", "mots_cles"}
+
+
+def valider_questions(questions) -> list[dict]:
+    """Chaque question a tous ses champs, cohérents avec sa catégorie ; sinon ValueError."""
+    if not isinstance(questions, list) or not questions:
+        raise ValueError("questions.json doit contenir une liste de questions")
+    vues = set()
+    for numero, q in enumerate(questions, start=1):
+        if not isinstance(q, dict) or set(q) != CHAMPS:
+            raise ValueError(f"question {numero} : champs attendus {sorted(CHAMPS)}")
+        textes = [q[c] for c in ("question", "categorie", "utilisateur", "reference")]
+        if not all(isinstance(t, str) and t.strip() for t in textes):
+            raise ValueError(f"question {numero} : texte vide ou invalide")
+        if q["question"] in vues:
+            raise ValueError(f"question {numero} : en double ({q['question']!r})")
+        vues.add(q["question"])
+        if q["categorie"] not in CATEGORIES:
+            raise ValueError(f"question {numero} : catégorie {q['categorie']!r} inconnue")
+        refus = q["categorie"] in A_REFUSER
+        if refus != (q["reference"] == SANS_REPONSE):
+            raise ValueError(
+                f"question {numero} : la référence « {SANS_REPONSE} » est réservée aux "
+                f"catégories {', '.join(A_REFUSER)}, et obligatoire pour elles"
+            )
+        # Sans réponse : ni source ni section. Interdite : la source qu'on ne doit pas voir.
+        sans_source = q["categorie"] == "sans_reponse"
+        localisation = (q["source"], q["section"])
+        if sans_source != (localisation == (None, None)) or not sans_source and not all(
+            isinstance(v, str) and v.strip() for v in localisation
+        ):
+            raise ValueError(f"question {numero} : source et section incohérentes")
+        mots = q["mots_cles"]
+        if not isinstance(mots, list) or refus == bool(mots) or not all(
+            isinstance(m, str) and m.strip() for m in mots
+        ):
+            raise ValueError(f"question {numero} : mots_cles requis seulement avec une réponse")
+    return questions
+
+
 def lire_questions(chemin: Path = QUESTIONS) -> list[dict]:
-    return json.loads(chemin.read_text(encoding="utf-8"))
+    return valider_questions(json.loads(chemin.read_text(encoding="utf-8")))
 
 
 def _tronquer(valeur: float | Decimal, decimales: int) -> float:
@@ -87,7 +132,9 @@ def mesurer(index, questions: list[dict], user) -> list[Mesure]:
 
     retriever = index.as_retriever(similarity_top_k=1, filters=access_filter(user))
     mesures = []
-    for q in questions:
+    # Une question « interdit » a sa réponse dans l'index : vue par david, elle fausserait le
+    # groupe « sans réponse ». Le seuil ne protège pas les droits, le filtre si.
+    for q in (q for q in questions if q.get("categorie") != "interdit"):
         noeuds = retriever.retrieve(q["question"])
         score, source = 0.0, AUCUN
         if noeuds:
@@ -126,15 +173,30 @@ def rapport(mesures: list[Mesure]) -> str:
 def main() -> int:
     from app.access import get_user
     from app.ingest import build_index
-    from app.vector_stores import get_backend
+    from app.loaders import SOURCE_HELPDESK
+    from app.vector_stores import RechercheError, get_backend
 
-    backend = get_backend()
+    try:
+        backend = get_backend()
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
     # Sans index, build_index indexerait tous les documents : une mesure ne modifie rien.
     if not backend.exists():
         print(f"Aucun index {config.COLLECTION_NAME!r} : lancez python main.py -u david --reindex.")
         return 1
-    index = build_index(backend=backend)
-    mesures = mesurer(index, lire_questions(), get_user(UTILISATEUR))
+    try:
+        index = build_index(backend=backend)
+    except RechercheError as erreur:
+        print(erreur)
+        return 1
+    questions = lire_questions()
+    if not config.DATABASE_URL and any(q["source"] == SOURCE_HELPDESK for q in questions):
+        print(
+            "ATTENTION : DATABASE_URL est vide. Si l'index a été construit sans le helpdesk, "
+            "ses questions auront un score trop bas."
+        )
+    mesures = mesurer(index, questions, get_user(UTILISATEUR))
     if any(m.source == AUCUN for m in mesures):
         # Collection vide : tous les scores vaudraient 0, et le seuil proposé aussi.
         print(
@@ -143,6 +205,12 @@ def main() -> int:
         )
         return 1
     print(rapport(mesures))
+    if config.RECHERCHE == "hybride":
+        print(
+            "RECHERCHE=hybride : ces scores sont ceux de la recherche dense. En hybride, le seuil "
+            "ne filtre que la partie dense ; un extrait qui partage un terme avec la question "
+            "passe par BM25, et c'est au LLM de refuser."
+        )
     return 0
 
 

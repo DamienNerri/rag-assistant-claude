@@ -11,8 +11,8 @@ from langchain_core.tools import tool
 from app import config
 from app.access import get_user
 from app.ingest import build_index
-from app.loaders import LOADERS
-from app.models import get_chat_model, get_embed_model
+from app.loaders import LOADERS, SOURCE_HELPDESK
+from app.models import get_chat_model, get_embed_model, get_reranker
 from app.vector_stores import QdrantBackend
 from bench import scores
 
@@ -49,12 +49,22 @@ def delai(secondes: float):
 
 
 def garder_questions(questions: list[dict], dossier) -> tuple[list[dict], list[dict]]:
-    """Sépare les questions utilisables de celles dont le fichier manque ou n'est pas lisible."""
+    """Sépare les questions utilisables de celles dont le fichier manque ou n'est pas lisible.
+
+    Avec eval/questions.json, écarte aussi les questions de droits (catégorie « interdit » :
+    le banc pose tout en tant que david) et celles du helpdesk (le banc ne l'indexe pas).
+    """
     presents = {p.name: p for p in Path(dossier).rglob("*") if p.is_file()}
     gardees, ignorees = [], []
     for question in questions:
         source = question["source"]
-        if source is None:
+        if question.get("categorie") == "interdit":
+            raison = f"question de droits : le banc pose tout en tant que {UTILISATEUR}"
+            ignorees.append({"question": question["question"], "raison": raison})
+        elif source == SOURCE_HELPDESK:
+            raison = "base helpdesk : le banc n'indexe que les documents"
+            ignorees.append({"question": question["question"], "raison": raison})
+        elif source is None:
             gardees.append(question)
         elif source not in presents:
             ignorees.append({"question": question["question"], "raison": f"{source} absent"})
@@ -92,15 +102,26 @@ def mesurer_embedding(tag: str, questions: list[dict], embed_model=None) -> dict
     index, _ = index_en_memoire(embed_model)
     indexation = time.perf_counter() - depart
 
-    chercheur = index.as_retriever(similarity_top_k=K_MAX)
-    rangs, durees, details = [], [], []
-    for question in (q for q in questions if q["source"] is not None):
-        depart = time.perf_counter()
-        noeuds = chercheur.retrieve(question["question"])
-        durees.append(time.perf_counter() - depart)
-        chunks = [(n.node.get_content(), n.node.metadata) for n in noeuds]
-        rangs.append(scores.rang_attendu(chunks, question["source"], question["section"]))
-        details.append({"question": question["question"], "rang": rangs[-1]})
+    from app.rag import options_recherche
+
+    # Même recherche que l'application (RECHERCHE, RERANKER), mais sans seuil : on mesure le
+    # classement. En hybride, le seuil s'applique aux résultats denses avant la fusion.
+    seuil, config.SIMILARITY_CUTOFF = config.SIMILARITY_CUTOFF, 0.0
+    try:
+        chercheur = index.as_retriever(**options_recherche(K_MAX))
+        reranker = get_reranker(K_MAX)
+        rangs, durees, details = [], [], []
+        for question in (q for q in questions if q["source"] is not None):
+            depart = time.perf_counter()
+            noeuds = chercheur.retrieve(question["question"])
+            if reranker is not None:
+                noeuds = reranker.postprocess_nodes(noeuds, query_str=question["question"])
+            durees.append(time.perf_counter() - depart)
+            chunks = [(n.node.get_content(), n.node.metadata) for n in noeuds][:K_MAX]
+            rangs.append(scores.rang_attendu(chunks, question["source"], question["section"]))
+            details.append({"question": question["question"], "rang": rangs[-1]})
+    finally:
+        config.SIMILARITY_CUTOFF = seuil
     if not rangs:
         raise RuntimeError("aucune question avec une source attendue")
     return {

@@ -1,15 +1,20 @@
 """Calibrage du seuil : scores factices, faux embeddings et Qdrant en mémoire."""
 
+from collections import Counter
+from pathlib import Path
+
 import pytest
 from llama_index.core import MockEmbedding
 
 from app import config, ingest, vector_stores
-from app.access import User
+from app.access import User, get_user, niveau_document, niveau_sql
 from app.ingest import build_index
 from app.loaders import make_document
 from eval import calibrer_seuil
 from eval.calibrer_seuil import (
     AUCUN,
+    CATEGORIES,
+    CHAMPS,
     SANS_REPONSE,
     Mesure,
     _tronquer,
@@ -18,7 +23,10 @@ from eval.calibrer_seuil import (
     mesurer,
     proposer_seuil,
     rapport,
+    valider_questions,
 )
+
+RACINE = Path(__file__).resolve().parent.parent
 
 
 class FauxEmbedding(MockEmbedding):
@@ -57,14 +65,102 @@ def index(embed, memory_backend, monkeypatch):
 
 
 def test_questions_bien_formees():
+    """TKT-35 : au moins 35 questions, chacune avec sa catégorie, toutes les catégories."""
     questions = lire_questions()
-    assert len(questions) == 15
-    assert all(q.keys() == {"question", "reference"} for q in questions)
-    assert all(isinstance(v, str) and v.strip() for q in questions for v in q.values())
-    assert len({q["question"] for q in questions}) == 15
-    assert [q["question"] for q in questions if q["reference"] == SANS_REPONSE] == [
-        "Quelle est la politique de Nordelia sur les voitures de fonction ?"
+    assert len(questions) >= 35
+    assert all(q.keys() == CHAMPS for q in questions)
+    assert len({q["question"] for q in questions}) == len(questions)
+    compte = Counter(q["categorie"] for q in questions)
+    assert set(compte) == set(CATEGORIES)
+    assert compte["lexicale"] >= 5 and compte["paraphrase"] >= 5
+    assert compte["sans_reponse"] >= 5 and compte["interdit"] >= 3
+    # Les 15 questions d'avant TKT-35 restent, avec la même référence (scores comparables).
+    assert "Quelle est la politique de Nordelia sur les voitures de fonction ?" in {
+        q["question"] for q in questions if q["categorie"] == "sans_reponse"
+    }
+
+
+def test_questions_utilisateurs_sources_et_droits():
+    """Chaque utilisateur existe ; une question avec réponse vise un document qu'il voit, une
+    question « interdit » un document qu'il ne voit pas ; chaque source existe."""
+    import sqlite3
+
+    tickets = {
+        f"ticket {i}"
+        for (i,) in sqlite3.connect(":memory:").executescript(
+            (RACINE / "data/helpdesk.sql").read_text(encoding="utf-8")
+        ).execute("SELECT id FROM tickets WHERE statut = 'résolu'")
+    }
+    for q in lire_questions():
+        user = get_user(q["utilisateur"])
+        if q["source"] is None:
+            continue
+        if q["source"] == "Base helpdesk":
+            assert q["section"] in tickets, q["question"]
+            niveau = niveau_sql()
+        else:
+            assert (Path(config.DOCUMENTS_DIR) / q["source"]).is_file(), q["question"]
+            niveau = niveau_document(q["source"])
+        assert (niveau in user.niveaux) == (q["categorie"] != "interdit"), q["question"]
+
+
+def _question(**champs):
+    base = {"question": "q ?", "categorie": "directe", "utilisateur": "alice", "source": "a.md",
+            "section": "A", "reference": "r", "mots_cles": ["x"]}
+    return base | champs
+
+
+@pytest.mark.parametrize("question", [
+    _question(),
+    _question(categorie="lexicale"),
+    _question(categorie="sans_reponse", source=None, section=None, reference=SANS_REPONSE,
+              mots_cles=[]),
+    _question(categorie="interdit", reference=SANS_REPONSE, mots_cles=[]),
+])
+def test_valider_questions_accepte(question):
+    assert valider_questions([question]) == [question]
+
+
+@pytest.mark.parametrize(("questions", "message"), [
+    ([], "liste"),
+    ({"question": "q"}, "liste"),
+    ([{"question": "q ?", "reference": "r"}], "champs"),
+    ([_question(categorie="autre")], "catégorie"),
+    ([_question(question=" ")], "texte"),
+    ([_question(utilisateur=None)], "texte"),
+    ([_question(), _question()], "en double"),
+    ([_question(reference=SANS_REPONSE)], "réservée"),
+    ([_question(categorie="sans_reponse", source=None, section=None, mots_cles=[])], "réservée"),
+    ([_question(categorie="interdit", mots_cles=[])], "réservée"),
+    ([_question(categorie="sans_reponse", reference=SANS_REPONSE, mots_cles=[])], "source"),
+    ([_question(categorie="interdit", source=None, section=None, reference=SANS_REPONSE,
+                mots_cles=[])], "source"),
+    ([_question(section=None)], "source"),
+    ([_question(source="")], "source"),
+    ([_question(mots_cles=[])], "mots_cles"),
+    ([_question(mots_cles="x")], "mots_cles"),
+    ([_question(mots_cles=[" "])], "mots_cles"),
+    ([_question(categorie="interdit", reference=SANS_REPONSE)], "mots_cles"),
+])
+def test_valider_questions_refuse(questions, message):
+    with pytest.raises(ValueError, match=message):
+        valider_questions(questions)
+
+
+def test_lire_questions_valide_le_fichier(tmp_path):
+    chemin = tmp_path / "q.json"
+    chemin.write_text('[{"question": "q ?", "reference": "r"}]', encoding="utf-8")
+    with pytest.raises(ValueError, match="champs"):
+        lire_questions(chemin)
+
+
+def test_mesurer_ecarte_les_questions_interdites(index, david):
+    questions = [
+        {"question": "proche", "reference": "x", "categorie": "directe"},
+        {"question": "La direction", "reference": SANS_REPONSE, "categorie": "interdit"},
+        {"question": "autre", "reference": SANS_REPONSE, "categorie": "sans_reponse"},
     ]
+    assert [m.question for m in mesurer(index, questions, david)] == ["proche", "autre"]
 
 
 def test_seuil_entre_les_deux_groupes():
@@ -183,12 +279,14 @@ def test_main_lit_l_index_en_tant_que_david(index, embed, memory_backend, monkey
         calibrer_seuil,
         "lire_questions",
         lambda: [
-            {"question": "La direction ?", "reference": "x"},
-            {"question": "proche", "reference": SANS_REPONSE},
+            _question(question="La direction ?", reference="x"),
+            _question(question="proche", categorie="sans_reponse", source=None, section=None,
+                      reference=SANS_REPONSE, mots_cles=[]),
         ],
     )
     assert main() == 0
     sortie = capsys.readouterr().out
+    assert "DATABASE_URL est vide" not in sortie  # aucune question du helpdesk
     # Seul david voit le niveau direction : bruno n'aurait que pub.txt.
     assert "La direction ?  [dir.txt]" in sortie
     assert "SIMILARITY_CUTOFF=" in sortie
@@ -224,3 +322,60 @@ def test_main_refuse_une_seule_question_sans_extrait(
     assert main() == 1
     sortie = capsys.readouterr().out
     assert "niveaux de david" in sortie and "SIMILARITY_CUTOFF" not in sortie
+
+
+@pytest.mark.parametrize(("database_url", "avertit"), [("", True), ("sqlite:///h.db", False)])
+def test_main_previent_si_le_helpdesk_manque(
+    index, embed, memory_backend, monkeypatch, capsys, database_url, avertit
+):
+    monkeypatch.setattr(vector_stores, "get_backend", lambda: memory_backend)
+    monkeypatch.setattr(ingest, "get_embed_model", lambda: embed)
+    monkeypatch.setattr(config, "DATABASE_URL", database_url)
+    monkeypatch.setattr(calibrer_seuil, "lire_questions", lambda: [
+        _question(question="proche", source="Base helpdesk", section="ticket 101"),
+        _question(question="autre", categorie="sans_reponse", source=None, section=None,
+                  reference=SANS_REPONSE, mots_cles=[]),
+    ])
+    assert main() == 0
+    assert ("ATTENTION : DATABASE_URL est vide" in capsys.readouterr().out) == avertit
+
+
+# Les 15 questions d'avant TKT-35 : mêmes références, pour comparer les scores avec TKT-26.
+ANCIENNES = [
+    ("Combien de jours de télétravail par semaine sont autorisés chez Nordelia ?",
+     "Jusqu'à 3 jours de télétravail par semaine, après validation du manager."),
+    ("Quel jour la présence au bureau est-elle obligatoire ?",
+     "Le mardi est un jour de présence obligatoire au bureau."),
+    ("Quel est le montant de l'indemnité de télétravail ?",
+     "30 euros par mois, versés avec le salaire."),
+    ("Combien de jours de congés payés et de RTT a un salarié ?",
+     "25 jours de congés payés et 10 jours de RTT par an."),
+    ("Avec quel délai faut-il poser ses congés ?",
+     "Au moins 15 jours à l'avance, dans l'outil RH."),
+    ("Quel est le plafond pour un repas d'affaires ?",
+     "25 euros par personne."),
+    ("Avant quelle date faut-il déclarer ses notes de frais ?",
+     "Avant le 5 du mois suivant la dépense, dans l'outil Expensia."),
+    ("Dans quel cas peut-on voyager en première classe en train ?",
+     "Pour les trajets de plus de 4 heures ; sinon c'est en seconde classe."),
+    ("Quel numéro appeler pour une urgence informatique ?",
+     "La hotline interne au poste 4242, disponible de 8h à 19h."),
+    ("Combien de caractères doit faire un mot de passe ?",
+     "Au moins 12 caractères, dont une majuscule, un chiffre et un caractère spécial."),
+    ("Quand les locaux sont-ils fermés en fin d'année ?",
+     "Du 24 décembre au 1er janvier inclus ; réouverture le 2 janvier à 8h30."),
+    ("À quel poste joindre le service paie ?",
+     "Au poste 4244 (responsable : Léa Fontaine), de 9h à 12h."),
+    ("Quel est le plafond pour une nuit d'hôtel à Paris ?",
+     "150 euros par nuit, petit-déjeuner inclus."),
+    ("Quelle est la durée de la période d'essai d'un cadre ?",
+     "4 mois pour les cadres (2 mois pour les non-cadres)."),
+    ("Quelle est la politique de Nordelia sur les voitures de fonction ?",
+     "Le document ne contient pas cette information."),
+]
+
+
+def test_les_anciennes_questions_restent():
+    references = {q["question"]: q["reference"] for q in lire_questions()}
+    for question, reference in ANCIENNES:
+        assert references.get(question) == reference, question
