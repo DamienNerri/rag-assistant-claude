@@ -36,14 +36,15 @@ _IBAN = re.compile(
 # Sexe, année, mois (01-12, ou 20-99 pour les cas particuliers), département (2A, 2B en
 # Corse), commune, ordre, clé.
 _SECU = re.compile(
-    r"(?<![\w+])[12] ?[0-9]{2} ?(?:0[1-9]|1[0-2]|[2-9][0-9]) ?(?:[0-9]{2}|2[AB]) ?"
-    r"[0-9]{3} ?[0-9]{3} ?[0-9]{2}(?![\w])", re.I
+    r"(?<![\w+])[12]_?[0-9]{2}_?(?:0[1-9]|1[0-2]|[2-9][0-9])_?(?:[0-9]{2}|2[AB])_?"
+    r"[0-9]{3}_?[0-9]{3}_?[0-9]{2}(?![\w])".replace("_", "[ \u00a0\u202f]"), re.I
 )
 # Cartes des réseaux courants (préfixe 3 à 6) : 19 ou 16 chiffres par groupes de 4, ou
 # 15 chiffres en 4-6-5 (American Express), avec le même séparateur partout. Longueurs fixes :
 # une date d'expiration collée n'emporte pas la carte, et un SIRET (14 chiffres, clé de Luhn
 # lui aussi) n'est jamais pris pour une carte. Une carte de 16 chiffres suivie de son
 # cryptogramme ressemble à une de 19 : on réessaie les 16 premiers (_carte_plus_courte).
+# Le cryptogramme ainsi séparé reste affiché après la marque (seul, il n'identifie rien).
 # Limite : les cartes Diners de 14 chiffres ne sont pas masquées (même longueur qu'un SIRET).
 _CARTE = re.compile(
     r"(?<![\w+])(?:"
@@ -55,8 +56,8 @@ _CARTE = re.compile(
 # 0X XX XX XX XX, +33 X XX XX XX XX ou 0033… ; même séparateur (espace, point, tiret ou rien)
 # partout. Limite connue : une référence de 10 chiffres commençant par 0 est masquée aussi.
 _TELEPHONE = re.compile(
-    r"(?<![\w+])(?:\+33 ?(?:\(0\) ?)?|0033 ?|0)[1-9]"
-    rf"(?P<s>{_SEP}?)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?![\w])"
+    r"(?<![\w+])(?:\+33_?(?:\(0\)_?)?|0033_?|0)[1-9]".replace("_", "[ \u00a0\u202f]")
+    + rf"(?P<s>{_SEP}?)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?P=s)[0-9]{{2}}(?![\w])"
 )
 
 
@@ -128,17 +129,19 @@ def _traiter(texte: str) -> tuple[str, list[str]]:
     """(texte masqué, types trouvés)."""
     types = []
     for nom, motif, valide, plus_court, marque in _RECONNAISSEURS:
-        trouves = []
-
-        def remplacer(trouve: re.Match, valide=valide, plus_court=plus_court, marque=marque,
-                      trouves=trouves) -> str:
+        trouves, morceaux, position = [], [], 0
+        while (trouve := motif.search(texte, position)) is not None:
             donnee = _valide(trouve[0], valide, plus_court)
             if donnee is None:
-                return trouve[0]
+                morceaux.append(texte[position:trouve.end()])
+                position = trouve.end()
+                continue
             trouves.append(donnee)
-            return marque + trouve[0][len(donnee):]
-
-        texte = motif.sub(remplacer, texte)
+            morceaux.append(texte[position:trouve.start()] + marque)
+            # On reprend juste après la donnée : la suite gardée peut commencer une autre
+            # donnée du même type (deux IBAN à la suite). `donnee` n'est jamais vide.
+            position = trouve.start() + len(donnee)
+        texte = "".join(morceaux) + texte[position:]
         if trouves:
             types.append(nom)
     return texte, types

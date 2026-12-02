@@ -58,13 +58,26 @@ CARTE = "4111 1111 1111 1111"
      "carte bancaire", pii.CARTE),
     ("Tél 06\u202f12\u202f34\u202f56\u202f78", "06\u202f12\u202f34\u202f56\u202f78",
      "téléphone", pii.TELEPHONE),
+    # Corrections de la review 3
+    ("N° 1\u00a085\u00a005\u00a078\u00a0006\u00a0084\u00a091",
+     "1\u00a085\u00a005\u00a078\u00a0006\u00a0084\u00a091", "sécurité sociale", pii.SECU),
+    ("Tél +33\u00a06\u00a012\u00a034\u00a056\u00a078", "+33\u00a06\u00a012\u00a034\u00a056\u00a078",
+     "téléphone", pii.TELEPHONE),
+    ("Carte 4111111111111111123", "4111111111111111", "carte bancaire", pii.CARTE),
 ])
+
 def test_chaque_type_detecte_et_masque(texte, donnee, type_, marque):
     assert pii.detecter(texte) == [type_]
     masque = pii.masquer(texte)
     assert donnee not in masque and marque in masque
     # Le reste du texte est gardé.
     assert masque == texte.replace(donnee, marque)
+
+
+def test_deux_iban_a_la_suite():
+    texte = f"BE68 5390 0754 7034 {IBAN} merci"
+    assert pii.masquer(texte) == f"{pii.IBAN} {pii.IBAN} merci"
+    assert pii.detecter(texte) == ["IBAN"]
 
 
 @pytest.mark.parametrize("texte", [
