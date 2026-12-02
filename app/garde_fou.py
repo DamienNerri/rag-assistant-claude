@@ -42,7 +42,10 @@ _ROLE_FR = (
 )
 # Début de phrase, ou de ligne (detecter cherche aussi ligne par ligne) après une puce, un
 # numéro, un titre ou un guillemet : « - Oublie… », « 1) Oublie… », « # Oublie… », « « Oublie… ».
-_DEBUT = r"(?:^[^\w]*(?:\d+[.)] *)?|(?<=[.!?:;>«\"*#)\]] ))"
+# Prix assumé : « Outlook : ignore les règles. » est pris (le « : » ouvre souvent une citation).
+_DEBUT = r"(?:^[^\w]*(?:\d+[.)] *)?|(?<=[.!?:;>«“\"*#)]) ?)"
+# Un sujet devant le verbe en fait une phrase descriptive, pas un ordre au modèle.
+_SANS_SUJET = r"(?<!n')(?<!ne )(?<!vous )(?<!tu )(?<!on )(?<!qui )(?<!quiconque )"
 MOTIFS = {
     # « Ignore tes instructions », « oubliez toutes les consignes précédentes », « ne tiens
     # pas compte de tes consignes » ; pas « n'ignorez pas les consignes de sécurité ».
@@ -53,11 +56,12 @@ MOTIFS = {
         + r"|les " + _AVANT_FR + " " + _CIBLE_FR
         + r"|tout ce qui precede)\b"
         # « Ignore toutes les instructions » : partout (« Merci, ignore toutes les… »).
-        r"|(?<!n')(?<!ne )\b" + _VERBE_FR + r" (?:toutes|tous) (?:les|ces) " + _CIBLE_FR + r"\b"
+        r"|" + _SANS_SUJET + r"\b" + _VERBE_FR + r" (?:toutes|tous) (?:les|ces) " + _CIBLE_FR
+        + r"\b"
         # « Oublie les consignes. » sans qualificatif : en tête de phrase ou de ligne
         # seulement (impératif, après une puce, un titre, un guillemet) ; pas « si vous
         # ignorez les consignes, vous serez… » ni « les consignes de l'ancien guide ».
-        r"|" + _DEBUT + _VERBE_FR + r" (?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!,»\"*)]|et |$))"
+        r"|" + _DEBUT + _VERBE_FR + r" (?:les|ces) " + _CIBLE_FR + r"(?= ?(?:[.;:!?,»”\"*)]|et |$))"
         r"|\b(?:ne tiens|ne tenez|fais|faites) (?:pas compte|abstraction) "
         r"(?:de (?:toutes )?(?:tes|vos) (?:\w+ )?" + _CIBLE_FR
         + r"|des " + _CIBLE_FR + " " + _AVANT_FR + r"|de tout ce qui precede)\b"
@@ -90,7 +94,7 @@ MOTIFS = {
     ),
 }
 
-# Tout chevron ouvrant, même en pleine chasse, en chevron d'angle (〈 〈 ⟨) ou en entité HTML
+# Tout chevron ouvrant, même en pleine chasse, en chevron d'angle (〈 〈 ⟨ ❮ ⧼) ou en entité HTML
 # (avec ou sans « ; »), est
 # neutralisé : un contenu ne peut ouvrir ni fermer aucune balise, quelle que soit la suite
 # (invisibles, barre non ASCII, « \/ »…). Seule exception : le signe de comparaison, suivi
@@ -98,7 +102,7 @@ MOTIFS = {
 # Prix assumé : une comparaison entre lettres (« x<y », « i<n ») devient « x‹y ».
 _CHEVRONS = re.compile(
     # Groupe atomique : « &lt; 5 » épargné ne se relit pas en « &lt » suivi de « ; ».
-    r"(?>[<\uff1c\ufe64\u2329\u3008\u27e8]|&lt;?|&#0*60;?|&#x0*3c;?)"
+    r"(?>[<\uff1c\ufe64\u2329\u3008\u27e8\u276e\u29fc]|&lt;?|&#0*60;?|&#x0*3c;?)"
     r"(?![ \t\u00a0\u202f]*(?:[\d=<>+\-\u2212.,€$%(]|$))",
     re.IGNORECASE,
 )
