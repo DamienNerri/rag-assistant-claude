@@ -108,11 +108,12 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | --- | --- | --- |
 | Index de démo, helpdesk compris | 32 chunks | [TKT-14](docs/journal/2026-11-30-TKT-14.md) |
 | `qwen3.5:9b` : vitesse et mémoire | 20,2 tokens/s, 8,1 Go | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
-| `embeddinggemma` : recherche | hit@1 96 %, hit@3 100 %, MRR 0,97 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
-| Plus faible score avec réponse, score sans réponse | 0,3914 et 0,4504 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
+| `embeddinggemma` : recherche (26 questions avec réponse de `bench/questions.json`) | hit@1 96 %, hit@3 100 %, MRR 0,97 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
+| Calibrage (36 questions de `eval/questions.json`, sans les 4 « interdit ») : plus faible score avec réponse, plus fort sans réponse | 0,1989 et 0,5952 | [TKT-35](docs/journal/2026-12-02-TKT-35.md) |
 | Seuil retenu | 0,35 | [choix des modèles](docs/journal/2026-12-01-choix-modeles.md) |
-| Ragas : faithfulness, answer_relevancy | 0,964 et 0,835 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
-| Ragas : context_precision, context_recall | 0,988 et 1,000 | [TKT-26](docs/journal/2026-12-01-TKT-26.md) |
+| Ragas (40 questions, vectoriel) : faithfulness, answer_relevancy | 0,810 et 0,667 | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
+| Ragas (40 questions, vectoriel) : context_precision, context_recall | 0,799 et 0,889 | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
+| Ragas (les 14 questions directes seules) : faithfulness, context_recall | 0,964 et 1,000 | [TKT-35](docs/journal/2026-12-02-TKT-35.md) |
 | Banc (`eval/questions.json`) : hit@1 vectoriel, hybride, hybride + reranker | 92 %, 83 %, 96 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
 | Ragas faithfulness : vectoriel, hybride, hybride + reranker | 0,810, 0,868, 0,914 | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
 | Paraphrases refusées à tort : vectoriel, hybride, hybride + reranker | 62,5 %, 37,5 %, 25 % | [TKT-38](docs/journal/2026-12-02-TKT-38.md) |
@@ -121,7 +122,7 @@ Puis <http://localhost:8000/docs>, « Authorize » : identifiant `alice`, mot de
 | Reranker `llm` (hybride, 10 candidats, 24 questions du banc) : latence recherche + reranker p50, p95 | p50 de 2,6 à 10,6 s, p95 de 7,8 à 19,8 s selon le passage (4 passages) | [TKT-45](docs/journal/2026-12-02-TKT-45.md) |
 | Grand corpus, juge indépendant, Bedrock, OpenAI en vrai (latence, coût : celui du dessus est estimé) | à mesurer | |
 
-À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand. Le coût OpenAI applique son tarif aux tokens comptés par `qwen3.5:9b` : ordre de grandeur, pas une facture. Les prix par défaut sont en dollars : `stats` affiche « USD » (réglage `DEVISE`, sans conversion).
+À lire avec prudence : le juge Ragas est le modèle qui répond, le prompt de `faithfulness` est modifié (ne pas comparer ailleurs), et les notes varient d'un run à l'autre. Les scores se chevauchent : aucun seuil ne sépare les deux groupes. Le seuil de 0,35 a été choisi sur l'ancien jeu de 15 questions. Sur le nouveau jeu, le calibrage propose 0,19, et 4 paraphrases ont un score sous 0,35. Le seuil n'a pas été changé (TKT-35). En hybride, le seuil ne filtre que la partie dense, et les paraphrases refusées à tort passent de 62,5 % à 37,5 % (TKT-38). Les scores Ragas d'avant TKT-35 (faithfulness 0,964) portaient sur 15 questions (14 avec réponse, 1 sans) : on retrouve les mêmes sur les 14 questions directes d'aujourd'hui. La baisse globale vient des paraphrases (faithfulness 0,375 sur cette catégorie). Le [banc](docs/journal/2026-12-01-bench.md) départage peu les LLM (85 à 92 %) : choix à revoir sur un corpus plus grand. Le coût OpenAI applique son tarif aux tokens comptés par `qwen3.5:9b` : ordre de grandeur, pas une facture. Les prix par défaut sont en dollars : `stats` affiche « USD » (réglage `DEVISE`, sans conversion).
 
 ## 7. Limites connues
 

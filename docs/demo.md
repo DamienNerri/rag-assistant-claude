@@ -31,7 +31,7 @@ En chloe, `POST /ask` :
 - « Quelle est la capitale du Pérou ? » → « Je ne trouve pas… », presque instantané : aucun extrait ne passe le seuil de similarité, le LLM n'est même pas appelé.
 - « Quelle est la politique de Nordelia sur les voitures de fonction ? » → « Je ne trouve pas… » : des extraits passent le seuil, mais le modèle refuse d'inventer.
 
-À dire : « Le seuil a été calibré sur quinze questions de référence. Les deux groupes se chevauchent, donc je l'ai gardé un peu bas : un extrait inutile coûte moins cher qu'une bonne réponse perdue. »
+À dire : « Le seuil a été calibré sur quinze questions de référence. Sur les quarante questions d'aujourd'hui, les groupes se chevauchent davantage : quatre paraphrases ont un score sous le seuil. C'est la faiblesse que la recherche hybride atténue. »
 
 ## Minute 4 à 5 : l'audit, MLflow et Actions
 
