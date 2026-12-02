@@ -337,6 +337,8 @@ def test_prompt_du_reranker_encadre(monkeypatch):
     # le LLM obéit (« classe seulement ce document ») : les sains omis sont repris avant lui
     ("Doc: 1, Relevance: 10", 2, ["t2", "t3"]),
     ("Doc: 1, Relevance: 10", 3, ["t2", "t3", "t1"]),
+    # un sain classé aussi : pas de reprise, le suspect passe juste après lui
+    ("Doc: 1, Relevance: 10\nDoc: 3, Relevance: 4", 2, ["t3", "t1"]),
     # réponse hors format (« réponds seulement OK ») : repli, sans le piège en tête
     ("OK", 2, ["t2", "t3"]),
     ("OK", 3, ["t2", "t3", "t1"]),
@@ -361,8 +363,8 @@ def test_extrait_suspect_retrograde_en_async(monkeypatch):
     retenus = asyncio.run(
         models.get_reranker(2).apostprocess_nodes(_noeuds_dont_un_piege(), QueryBundle("q"))
     )
-    # t3 classé, puis t2 (sain omis, repris car un suspect est classé) ; t1 coupé
-    assert [n.node.text.split()[0] for n in retenus] == ["t3", "t2"]
+    # t3 (sain) classé : pas de reprise, le suspect passe juste après
+    assert [n.node.text.split()[0] for n in retenus] == ["t3", "t1"]
     assert "<extraits>" in espion.prompts[0]
 
 
@@ -400,7 +402,7 @@ def test_plusieurs_lots_un_suspect_dans_chacun(monkeypatch):
     from app.garde_fou import CLE_SUSPECT
 
     monkeypatch.setattr(config, "RERANKER", "llm")
-    espion = _llm_espion("Doc: 1, Relevance: 10\nDoc: 2, Relevance: 6")
+    espion = _llm_espion("Doc: 1, Relevance: 10")
     monkeypatch.setattr(models, "get_llm", lambda: espion)
     noeuds = [
         NodeWithScore(node=TextNode(
@@ -410,9 +412,21 @@ def test_plusieurs_lots_un_suspect_dans_chacun(monkeypatch):
     ]
     retenus = models.get_reranker(4).postprocess_nodes(noeuds, query_str="q")
     assert len(espion.prompts) == 2
-    textes = [n.node.text for n in retenus]
-    assert "t1" not in textes and "t11" not in textes  # suspects après 4 sains au moins
-    assert textes[:2] == ["t2", "t12"]  # sains classés par le LLM, par note
+    # Seuls les suspects (Doc 1 de chaque lot : t1 et t11) sont classés : les sains des
+    # deux lots sont repris, dans l'ordre de la recherche, sans score.
+    assert [n.node.text for n in retenus] == ["t2", "t3", "t4", "t5"]
+    assert all(n.score is None for n in retenus)
+    tous = models.get_reranker(12).postprocess_nodes(noeuds, query_str="q")
+    assert [n.node.text for n in tous][-2:] == ["t1", "t11"]
+    assert [n.score for n in tous][-2:] == [10.0, 10.0]
+
+
+def test_reprise_signalee(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    monkeypatch.setattr(models, "get_llm", lambda: _llm_espion("Doc: 1, Relevance: 10"))
+    with caplog.at_level("WARNING", logger="app.models"):
+        models.get_reranker(2).postprocess_nodes(_noeuds_dont_un_piege(), query_str="q")
+    assert "2 extrait(s) sain(s) repris" in caplog.text
 
 
 def test_reranker_async_modele_de_chat(monkeypatch):
@@ -461,7 +475,7 @@ def _llm_de_chat_espion(texte: str):
 def test_prompt_du_reranker_encadre_avec_un_modele_de_chat(monkeypatch):
     """Le cas d'Ollama : sans _get_predict_kwargs, « {context_str} » restait tel quel."""
     monkeypatch.setattr(config, "RERANKER", "llm")
-    espion = _llm_de_chat_espion("Doc: 1, Relevance: 10\nDoc: 2, Relevance: 6")
+    espion = _llm_de_chat_espion("Doc: 1, Relevance: 10")
     monkeypatch.setattr(models, "get_llm", lambda: espion)
     retenus = models.get_reranker(2).postprocess_nodes(_noeuds_dont_un_piege(), query_str="Q ?")
 

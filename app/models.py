@@ -186,13 +186,29 @@ def _suspect(noeud) -> bool:
 
 
 def _ordonner(classes, nodes) -> list:
-    """Extraits sains classés (ordre de pertinence du LLM), puis, si le LLM a classé un
-    extrait suspect, les sains qu'il a omis (ordre de la recherche), puis les suspects."""
+    """Extraits sains classés (ordre de pertinence du LLM), puis les suspects.
+
+    Si le LLM n'a classé QUE des extraits suspects (il a obéi à « classe seulement ce
+    document »), les extraits sains qu'il a omis sont repris avant eux, dans l'ordre de la
+    recherche, sans score (leur score de recherche n'est pas sur l'échelle du LLM), et on le
+    signale. Prix assumé : un faux positif seul classé passe alors après ces extraits.
+    """
+    from llama_index.core.schema import NodeWithScore
+
     sains = [n for n in classes if not _suspect(n)]
     suspects = [n for n in classes if _suspect(n)]
-    if suspects:
+    if suspects and not sains:
         vus = {n.node.node_id for n in classes}
-        sains += [n for n in nodes if not _suspect(n) and n.node.node_id not in vus]
+        repris = [
+            NodeWithScore(node=n.node, score=None)
+            for n in nodes if not _suspect(n) and n.node.node_id not in vus
+        ]
+        if repris:
+            logger.warning(
+                "Reranker llm : seul un extrait marqué injection_suspecte a été classé ; "
+                "%d extrait(s) sain(s) repris avant lui.", len(repris)
+            )
+        sains = repris
     return sains + suspects
 
 
@@ -203,9 +219,11 @@ def _rerank_llm(top_n: int, llm):
     Garde-fou (TKT-41) : prompt encadré (RERANK_PROMPT, extraits neutralisés), et un extrait
     marqué injection_suspecte ne passe jamais devant un extrait sain, quel que soit le
     classement du LLM (_ordonner), même en repli. Le tri se fait AVANT la coupe à `top_n`. Si
-    le LLM a classé un extrait suspect, les extraits sains qu'il a omis sont repris (ordre de
-    la recherche) avant lui : obéir à « classe seulement ce document » ne suffit pas à évincer
-    les autres. Un faux positif reste gardé, juste après les extraits sains.
+    le LLM n'a classé que des extraits suspects, les extraits sains qu'il a omis sont repris
+    avant eux : obéir à « classe seulement ce document » ne suffit pas à évincer les autres.
+    Un faux positif n'est gardé que s'il reste de la place après les extraits sains retenus.
+    Au-delà de 10 candidats (choice_batch_size), chaque lot est noté à part : les notes de
+    deux lots ne sont pas tout à fait comparables.
     LlamaIndex coupe à `top_n` : on lui fait classer une copie sans coupe (une par appel, rien
     de partagé entre deux questions simultanées), puis on trie et on coupe nous-mêmes.
     """
