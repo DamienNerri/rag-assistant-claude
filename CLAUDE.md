@@ -83,12 +83,15 @@ python -m bench.run --llm qwen3.5:9b
 python -m bench.run --pull
 python -m bench.run --nettoyer
 python -m bench.run --rapide --questions eval/questions.json
+python -m bench.run --llm qwen3.5:9b --embed embeddinggemma --questions eval/questions.json --recherche hybride --reranker llm
 ```
 
 - `--rapide` : modèles installés, peu de questions.
 - `--llm` : un seul LLM (`--embed` pour un embedding).
 - `--pull` : télécharge les modèles manquants.
 - `--nettoyer` : propose de supprimer les modèles non retenus.
+- `--recherche` (vectoriel, hybride) et `--reranker` (llm, un cross-encoder, ou vide) : mode de
+  recherche mesuré, noté dans les résultats (défaut : celui du `.env`).
 - `--questions` : un autre fichier de questions. `eval/questions.json` (questions de l'évaluation,
   avec leur catégorie) marche aussi : le banc écarte alors les questions de droits et celles
   du helpdesk, qu'il n'indexe pas.
@@ -100,6 +103,11 @@ utilisateur et sa source ; le RAG lit l'index existant, sans le recréer) :
 python -m eval.calibrer_seuil
 python -m eval.run_eval
 ```
+
+Recherche hybride (BM25 + vecteurs, Qdrant seulement) et reranker : `RECHERCHE=hybride`,
+`RERANKER=llm` dans `.env` (ou devant `python -m eval.run_eval`). Passer en hybride oblige à
+réindexer (`--reindex`) : l'index a besoin des vecteurs creux. En hybride, le seuil ne filtre
+que la partie dense (`app/creux.py`).
 
 Il écrit `bench/results/<date>-<puce>-<mémoire>.json` et `.md`, et `docs/journal/<date>-bench.md`
 (suffixe `-2`, `-3`… si un banc du même jour existe déjà).
