@@ -13,6 +13,7 @@ from llama_index.core.node_parser import MarkdownNodeParser, SentenceSplitter
 from llama_index.core.schema import MetadataMode, NodeRelationship
 
 from app import config
+from app.garde_fou import CLE_SUSPECT, detecter, signaler
 from app.loaders import doc_id, load_all
 from app.models import get_embed_model
 from app.vector_stores import get_backend
@@ -64,7 +65,29 @@ def split(documents):
         source = node.relationships.get(NodeRelationship.SOURCE)
         if source is not None and origine.get(source.node_id) is not None:
             node.relationships[NodeRelationship.SOURCE] = origine[source.node_id]
+    if config.DETECTION_INJECTION:
+        for node in nodes:
+            marquer_si_suspect(node)
     return nodes
+
+
+def marquer_si_suspect(node) -> bool:
+    """Marque le chunk qui ressemble à une consigne adressée au modèle, et le journalise.
+
+    Le chunk est gardé : un faux positif ne fait disparaître aucune information, et le modèle
+    lit la marque à côté de l'extrait. Hors embedding : elle ne doit pas changer la recherche.
+    """
+    motifs = detecter(node.get_content(metadata_mode=MetadataMode.NONE))
+    if not motifs:
+        return False
+    # Nouveaux objets : métadonnées et listes peuvent être partagées avec le document.
+    node.metadata = {**node.metadata, CLE_SUSPECT: ", ".join(motifs)}
+    node.excluded_embed_metadata_keys = [*node.excluded_embed_metadata_keys, CLE_SUSPECT]
+    origine = ", ".join(
+        str(node.metadata[cle]) for cle in ("source", "page", "ticket") if cle in node.metadata
+    )
+    signaler(origine or "source inconnue", motifs)
+    return True
 
 
 def _vectoriser(nodes, embed_model, dimension: int | None):
