@@ -200,6 +200,12 @@ def _rerank_llm(top_n: int, llm):
     from llama_index.core.prompts import PromptType
 
     class RerankLLM(LLMRerank):
+        def _get_predict_kwargs(self, nodes_batch, query_str):
+            # Toujours `context_str`, texte encadré : pour un modèle de chat (Ollama),
+            # LlamaIndex passerait sinon les extraits à part (`context_messages`), hors de
+            # RERANK_PROMPT, qui garderait « {context_str} » tel quel.
+            return {"query_str": query_str, "context_str": extraits_pour_le_reranker(nodes_batch)}
+
         def _sans_coupe(self, nodes):
             return self.model_copy(update={"top_n": max(len(nodes), 1)})
 
@@ -240,7 +246,6 @@ def _rerank_llm(top_n: int, llm):
         choice_select_prompt=PromptTemplate(
             config.RERANK_PROMPT, prompt_type=PromptType.CHOICE_SELECT
         ),
-        format_node_batch_fn=extraits_pour_le_reranker,
         parse_choice_select_answer_fn=lire_classement,
     )
 

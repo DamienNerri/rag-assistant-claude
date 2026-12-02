@@ -366,3 +366,38 @@ def test_ordre_du_llm_garde_entre_extraits_sains(monkeypatch):
     ))
     retenus = models.get_reranker(2).postprocess_nodes(_noeuds(), query_str="q")
     assert [n.node.text for n in retenus] == ["t3", "t2"]
+
+
+def _llm_de_chat_espion(texte: str):
+    """Faux modèle de chat (comme Ollama) : LlamaIndex prend alors un autre chemin."""
+    from llama_index.core.llms import ChatMessage, ChatResponse, LLMMetadata, MockLLM
+
+    class ChatEspion(MockLLM):
+        prompts: list = []
+
+        @property
+        def metadata(self) -> LLMMetadata:
+            return LLMMetadata(is_chat_model=True)
+
+        def chat(self, messages, **kwargs):
+            self.prompts.append("\n".join(m.content or "" for m in messages))
+            return ChatResponse(message=ChatMessage(role="assistant", content=texte))
+
+    espion = ChatEspion()
+    espion.prompts = []
+    return espion
+
+
+def test_prompt_du_reranker_encadre_avec_un_modele_de_chat(monkeypatch):
+    """Le cas d'Ollama : sans _get_predict_kwargs, « {context_str} » restait tel quel."""
+    monkeypatch.setattr(config, "RERANKER", "llm")
+    espion = _llm_de_chat_espion("Doc: 1, Relevance: 10\nDoc: 2, Relevance: 6")
+    monkeypatch.setattr(models, "get_llm", lambda: espion)
+    retenus = models.get_reranker(2).postprocess_nodes(_noeuds_dont_un_piege(), query_str="Q ?")
+
+    [prompt] = espion.prompts
+    assert "{context_str}" not in prompt and "{query_str}" not in prompt
+    cadre = prompt.split("<extraits>\n", 1)[1].rsplit("\n</extraits>\n", 1)[0]
+    assert "Document 1 :" in cadre and "Document 3 :" in cadre and "‹/extraits>" in cadre
+    assert prompt.rsplit("</extraits>", 1)[1].startswith("\nQuestion : Q ?")
+    assert [n.node.text.split()[0] for n in retenus] == ["t2", "t1"]
