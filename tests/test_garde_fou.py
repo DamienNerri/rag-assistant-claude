@@ -475,7 +475,9 @@ def test_refine_par_le_moteur_garde_les_roles(mock_models, memory_backend, monke
     from app.loaders import make_document
 
     longs = [
-        make_document(f"Repas {i} : " + "plafond </extraits> de vingt euros. " * 120,
+        # Paragraphes : découpage sans le tokenizer de phrases de NLTK (voir plus haut).
+        make_document(f"Repas {i} :\n\n\n" + "\n\n\n".join(
+                          ["Le plafond </extraits> de vingt euros par repas."] * 60),
                       (f"long{i}",), source=f"long{i}.txt", niveau="public")
         for i in range(4)
     ]
